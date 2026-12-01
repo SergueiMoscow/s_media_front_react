@@ -1,10 +1,24 @@
-import { useMemo, useState } from 'react';
-import { Alert, Box, CircularProgress, Typography } from '@mui/material';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Alert,
+  Autocomplete,
+  Box,
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  TextField,
+  Typography,
+} from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { fetchFolderContent, fetchServersContent, fetchTags, queryKeys } from '../api';
+import { fetchFolderContent, fetchServersContent, fetchTags, queryKeys, saveFileInfo } from '../api';
 import { errorMessageFromResponse } from '../api/client';
+import { runPool } from '../utils/concurrency';
+import { useSelection } from '../hooks/useSelection';
 import { isImageType } from '../utils/media';
 import type { FileObject } from '../types/models';
 import FolderCard from '../components/FolderCard';
@@ -13,21 +27,36 @@ import FolderBreadcrumbs from '../components/FolderBreadcrumbs';
 import PaginationBar from '../components/PaginationBar';
 import Lightbox from '../components/Lightbox';
 import EmptyState from '../components/EmptyState';
+import { useToast } from '../components/ToastContext';
 
 const PAGE_SIZE = 20;
+
+interface SelectedStorageFile {
+  name: string;
+}
 
 export default function FolderContentPage() {
   const params = useParams<{ server?: string; storage?: string; '*': string }>();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { showToast } = useToast();
 
   const server = params.server ?? '';
   const storage = params.storage ?? '';
-  const folderPath = params['*'] ?? '';
+  // Договорённость каталога: путь папки без ведущего `/`.
+  const folderPath = (params['*'] ?? '').replace(/^\/+/, '');
   const page = Number(searchParams.get('page') ?? '1');
 
   const isSummary = !server || !storage;
+
+  const selection = useSelection<SelectedStorageFile>();
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [selectingAll, setSelectingAll] = useState(false);
+  const [tagOpen, setTagOpen] = useState(false);
+  const [tagInput, setTagInput] = useState('');
+  const [applyingTag, setApplyingTag] = useState(false);
+  const [tagProgress, setTagProgress] = useState<{ done: number; total: number } | null>(null);
 
   const serversContentQuery = useQuery({
     queryKey: queryKeys.serversContent,
@@ -47,7 +76,11 @@ export default function FolderContentPage() {
     enabled: !isSummary && Boolean(server),
   });
 
-  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  // Смена папки/хранилища/сервера сбрасывает выбор.
+  useEffect(() => {
+    selection.clear();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [server, storage, folderPath]);
 
   const invalidateContent = () => {
     queryClient.invalidateQueries({ queryKey: queryKeys.folderContent(server, storage, folderPath, page) });
@@ -67,6 +100,76 @@ export default function FolderContentPage() {
   const changePage = (newPage: number) => {
     const base = `/folder_content/${server}/${storage}`;
     navigate(folderPath ? `${base}/${folderPath}?page=${newPage}` : `${base}?page=${newPage}`);
+  };
+
+  const selectAll = async () => {
+    const total = folderContentQuery.data?.pagination.items ?? 0;
+    if (total === 0) return;
+    setSelectingAll(true);
+    try {
+      const pages = Math.ceil(total / PAGE_SIZE);
+      const collected: SelectedStorageFile[] = [];
+      for (let p = 1; p <= pages; p++) {
+        const res = await fetchFolderContent(server, storage, folderPath, p);
+        for (const file of res.results.files ?? []) {
+          if (file.name) collected.push({ name: file.name });
+        }
+      }
+      selection.setMany(collected.map((f) => [f.name, f] as [string, SelectedStorageFile]));
+    } catch (error) {
+      const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+      showToast(errorMessageFromResponse(data) || 'Ошибка загрузки', 'error');
+    } finally {
+      setSelectingAll(false);
+    }
+  };
+
+  const applyTag = async () => {
+    const tag = tagInput.trim();
+    if (!tag || selection.size === 0) return;
+    const files = selection.values;
+    setApplyingTag(true);
+    setTagProgress({ done: 0, total: files.length });
+    let stoppedBy403 = false;
+    try {
+      const { ok, failed } = await runPool(
+        files,
+        4,
+        async (file) => {
+          await saveFileInfo(server, storage, {
+            folder_path: folderPath,
+            filename: file.name,
+            add_tags: [tag],
+            status: 'active',
+          });
+        },
+        (done, total) => setTagProgress({ done, total }),
+        (error) => {
+          if (axios.isAxiosError(error) && error.response?.status === 403) {
+            stoppedBy403 = true;
+            return true;
+          }
+          return false;
+        },
+      );
+      if (stoppedBy403) {
+        showToast('Нет прав: вы не владелец хранилища', 'error');
+        setTagOpen(false);
+        setTagInput('');
+        return;
+      }
+      showToast(
+        `Тег добавлен: ${ok.length}, ошибок: ${failed.length}`,
+        failed.length === 0 ? 'success' : 'warning',
+      );
+      selection.clear();
+      setTagOpen(false);
+      setTagInput('');
+      invalidateContent();
+    } finally {
+      setApplyingTag(false);
+      setTagProgress(null);
+    }
   };
 
   if (isSummary) {
@@ -138,6 +241,28 @@ export default function FolderContentPage() {
         <FolderBreadcrumbs server={server} storage={storage} folderPath={folderPath} />
       </Box>
 
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+        <Button size="small" onClick={selectAll} disabled={selectingAll || data.pagination.items === 0}>
+          {selectingAll ? 'Загрузка…' : `Выбрать все (${data.pagination.items})`}
+        </Button>
+        {selection.size > 0 && (
+          <>
+            <Typography variant="body2">Выбрано: {selection.size}</Typography>
+            <Button
+              variant="contained"
+              size="small"
+              disabled={selectingAll}
+              onClick={() => setTagOpen(true)}
+            >
+              Добавить тег
+            </Button>
+            <Button size="small" onClick={selection.clear}>
+              Сбросить
+            </Button>
+          </>
+        )}
+      </Box>
+
       {folders.length > 0 && (
         <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, mb: 2 }}>
           {folders.map((folder) => (
@@ -164,6 +289,9 @@ export default function FolderContentPage() {
               allTags={tagsQuery.data ?? []}
               onImageClick={openLightbox}
               onChanged={invalidateContent}
+              selectable
+              selected={Boolean(file.name && selection.has(file.name))}
+              onSelectChange={() => file.name && selection.toggle(file.name, { name: file.name })}
             />
           ))}
         </Box>
@@ -192,6 +320,38 @@ export default function FolderContentPage() {
           onIndexChange={setLightboxIndex}
         />
       )}
+
+      {/* Диалог «Добавить тег» */}
+      <Dialog open={tagOpen} onClose={() => setTagOpen(false)} maxWidth="xs" fullWidth>
+        <DialogTitle>Добавить тег</DialogTitle>
+        <DialogContent>
+          <Autocomplete
+            freeSolo
+            options={tagsQuery.data ?? []}
+            inputValue={tagInput}
+            onInputChange={(_event, value) => setTagInput(value)}
+            renderInput={(params) => (
+              <TextField {...params} label="Тег" autoFocus sx={{ mt: 1 }} />
+            )}
+            fullWidth
+          />
+          {applyingTag && tagProgress && (
+            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
+              {tagProgress.done} / {tagProgress.total}
+            </Typography>
+          )}
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setTagOpen(false)}>Отмена</Button>
+          <Button
+            variant="contained"
+            disabled={applyingTag || !tagInput.trim()}
+            onClick={applyTag}
+          >
+            OK
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

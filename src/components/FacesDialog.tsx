@@ -20,6 +20,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { patchFace, promoteFace, unpromoteFace } from '../api';
 import { errorMessageFromResponse } from '../api/client';
+import { runPool } from '../utils/concurrency';
+import { useSelection } from '../hooks/useSelection';
 import { fileUrl, previewUrl } from '../utils/media';
 import type { AnalyzerFace, AnalyzerFaceStatus, Page } from '../types/analyzer';
 import type { FileObject } from '../types/models';
@@ -29,6 +31,7 @@ import PaginationBar from './PaginationBar';
 import { useToast } from './ToastContext';
 
 const PAGE_SIZE = 24;
+const SELECT_ALL_LIMIT = 1000;
 
 type UrlBuilder = (
   server: string,
@@ -71,9 +74,11 @@ export default function FacesDialog({
   const { showToast } = useToast();
 
   const [page, setPage] = useState(1);
-  const [selectedFaceIds, setSelectedFaceIds] = useState<number[]>([]);
+  const selection = useSelection<AnalyzerFace>();
   const [namingOpen, setNamingOpen] = useState(false);
   const [namingLoading, setNamingLoading] = useState(false);
+  const [promoting, setPromoting] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
   const [photoFace, setPhotoFace] = useState<AnalyzerFace | null>(null);
 
   const params = { limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE };
@@ -124,29 +129,80 @@ export default function FacesDialog({
     }
   };
 
-  const toggleFace = (faceId: number) => {
-    setSelectedFaceIds((prev) =>
-      prev.includes(faceId) ? prev.filter((id) => id !== faceId) : [...prev, faceId],
-    );
+  const toggleFace = (face: AnalyzerFace) => {
+    selection.toggle(String(face.id), face);
+  };
+
+  const selectAll = async () => {
+    const total = facesQuery.data?.total ?? 0;
+    if (total === 0) return;
+    setSelectingAll(true);
+    try {
+      const collected: AnalyzerFace[] = [];
+      for (let offset = 0; offset < total; offset += SELECT_ALL_LIMIT) {
+        const pageData = await fetchFaces({ limit: SELECT_ALL_LIMIT, offset });
+        collected.push(...pageData.items);
+        if (pageData.items.length === 0) break;
+      }
+      selection.setMany(collected.map((f) => [String(f.id), f] as [string, AnalyzerFace]));
+    } catch (error) {
+      handleError(error, 'Ошибка загрузки');
+    } finally {
+      setSelectingAll(false);
+    }
   };
 
   const handleNameSelected = async (body: AssignBody) => {
-    if (selectedFaceIds.length === 0) return;
+    if (selection.size === 0) return;
     setNamingLoading(true);
     try {
-      await Promise.all(
-        selectedFaceIds.map((faceId) =>
-          patchFace(serverId, faceId, { person_id: body.person_id, name: body.name }),
-        ),
+      const faces = selection.values;
+      const { failed } = await runPool(faces, 6, (face) =>
+        patchFace(serverId, face.id, { person_id: body.person_id, name: body.name }),
       );
-      setSelectedFaceIds([]);
+      selection.clear();
       setNamingOpen(false);
       invalidate();
-      showToast('Имя назначено', 'success');
+      if (failed.length === 0) {
+        showToast('Имя назначено', 'success');
+      } else {
+        showToast(`Имя назначено: ${faces.length - failed.length}, ошибок: ${failed.length}`, 'warning');
+      }
     } catch (error) {
       handleError(error, 'Ошибка именования');
     } finally {
       setNamingLoading(false);
+    }
+  };
+
+  const handlePromoteSelected = async () => {
+    const selected = selection.values;
+    if (selected.length === 0) return;
+    const toPromote = selected.filter((f) => f.catalog_file_id == null);
+    const already = selected.length - toPromote.length;
+    // Один промоушен на scanned_file_id (несколько лиц одного файла → один запрос).
+    const byFile = new Map<number, AnalyzerFace>();
+    for (const face of toPromote) {
+      if (!byFile.has(face.scanned_file_id)) byFile.set(face.scanned_file_id, face);
+    }
+    const unique = Array.from(byFile.values());
+
+    setPromoting(true);
+    try {
+      const { failed } = await runPool(unique, 4, (face) =>
+        promoteFace(serverId, face.id, face.person_name ?? ''),
+      );
+      const ok = unique.length - failed.length;
+      showToast(
+        `В каталог: ${ok}, уже были: ${already}, ошибок: ${failed.length}`,
+        failed.length === 0 ? 'success' : 'warning',
+      );
+      selection.clear();
+      invalidate();
+    } catch (error) {
+      handleError(error, 'Ошибка');
+    } finally {
+      setPromoting(false);
     }
   };
 
@@ -158,14 +214,34 @@ export default function FacesDialog({
       <Dialog open onClose={onClose} maxWidth="md" fullWidth>
         <DialogTitle>{title}</DialogTitle>
         <DialogContent>
-          <Box sx={{ display: 'flex', justifyContent: 'flex-end', mb: 1 }}>
-            <Button
-              variant="contained"
-              disabled={selectedFaceIds.length === 0}
-              onClick={() => setNamingOpen(true)}
-            >
-              Назвать выбранные ({selectedFaceIds.length})
+          <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1, alignItems: 'center', mb: 1 }}>
+            <Button size="small" onClick={selectAll} disabled={selectingAll || total === 0}>
+              {selectingAll ? 'Загрузка…' : `Выбрать все (${total})`}
             </Button>
+            {selection.size > 0 && (
+              <>
+                <Typography variant="body2">Выбрано: {selection.size}</Typography>
+                <Button
+                  variant="contained"
+                  size="small"
+                  disabled={selectingAll}
+                  onClick={() => setNamingOpen(true)}
+                >
+                  Назвать выбранные ({selection.size})
+                </Button>
+                <Button
+                  variant="outlined"
+                  size="small"
+                  disabled={selectingAll || promoting}
+                  onClick={handlePromoteSelected}
+                >
+                  В каталог выбранные ({selection.size})
+                </Button>
+                <Button size="small" onClick={selection.clear}>
+                  Сбросить
+                </Button>
+              </>
+            )}
           </Box>
 
           {facesQuery.isLoading ? (
@@ -206,8 +282,8 @@ export default function FacesDialog({
                       <Checkbox
                         size="small"
                         sx={{ p: 0 }}
-                        checked={selectedFaceIds.includes(face.id)}
-                        onChange={() => toggleFace(face.id)}
+                        checked={selection.has(String(face.id))}
+                        onChange={() => toggleFace(face)}
                       />
                       {face.status === 'confirmed' && (
                         <Chip size="small" color="success" label="подтверждено" />

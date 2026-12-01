@@ -1,14 +1,19 @@
 import { useMemo, useState } from 'react';
-import { Box, CircularProgress, Dialog, IconButton, Stack, Typography } from '@mui/material';
-import CloseIcon from '@mui/icons-material/Close';
-import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
-import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import { Box, CircularProgress, Typography } from '@mui/material';
 import PlayCircleOutlinedIcon from '@mui/icons-material/PlayCircleOutlined';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { fetchPublicAlbum, queryKeys } from '../api';
 import { isImageType, isVideoType } from '../utils/media';
 import type { PublicAlbumItem } from '../types/albums';
+import type { FileObject } from '../types/models';
+import Lightbox from '../components/Lightbox';
+
+const GRID_COLUMNS = {
+  gridTemplateColumns: 'repeat(2, 1fr)',
+  '@media (min-width: 400px)': { gridTemplateColumns: 'repeat(3, 1fr)' },
+  '@media (min-width: 600px)': { gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' },
+};
 
 /**
  * Публичная страница альбома (без логина). Только чтение.
@@ -26,6 +31,10 @@ export default function PublicAlbumPage() {
 
   const items = albumQuery.data?.items ?? [];
   const imageItems = useMemo(() => items.filter((i) => isImageType(i.type ?? '')), [items]);
+  const imageFiles: FileObject[] = useMemo(
+    () => imageItems.map((i) => ({ id: i.catalog_file_id, type: i.type ?? '', name: null, size: 0 })),
+    [imageItems],
+  );
 
   const openItem = (item: PublicAlbumItem) => {
     if (isVideoType(item.type ?? '')) {
@@ -67,136 +76,77 @@ export default function PublicAlbumPage() {
   const name = albumQuery.data?.album.name ?? '';
 
   return (
-    <Box sx={{ p: 3 }}>
-      <Stack spacing={3} sx={{ maxWidth: 1200, mx: 'auto' }}>
-        <Typography variant="h5" align="center" sx={{ wordBreak: 'break-word' }}>
-          {name}
+    <Box sx={{ p: { xs: 0.5, sm: 3 } }}>
+      <Typography variant="h5" align="center" sx={{ wordBreak: 'break-word', mb: 2 }}>
+        {name}
+      </Typography>
+
+      {items.length === 0 && (
+        <Typography variant="body1" color="text.secondary" align="center">
+          В альбоме нет файлов.
         </Typography>
+      )}
 
-        {items.length === 0 && (
-          <Typography variant="body1" color="text.secondary" align="center">
-            В альбоме нет файлов.
-          </Typography>
-        )}
-
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2, justifyContent: 'center' }}>
-          {items.map((item) => {
-            const video = isVideoType(item.type ?? '');
-            const image = isImageType(item.type ?? '');
-            return (
-              <Box
-                key={item.catalog_file_id}
-                onClick={() => openItem(item)}
-                sx={{
-                  width: 220,
-                  height: 180,
-                  display: 'flex',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                  bgcolor: 'action.hover',
-                  borderRadius: 1,
-                  overflow: 'hidden',
-                  position: 'relative',
-                  cursor: 'pointer',
-                }}
-              >
-                {(image || video) && (
-                  <img
-                    src={item.preview_url}
-                    alt=""
-                    loading="lazy"
-                    style={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
-                  />
-                )}
-                {video && (
-                  <PlayCircleOutlinedIcon
-                    sx={{ position: 'absolute', color: 'rgba(255,255,255,0.9)', fontSize: 48 }}
-                  />
-                )}
-                {!image && !video && (
+      <Box sx={{ display: 'grid', gap: { xs: 0.5, sm: 2 }, ...GRID_COLUMNS }}>
+        {items.map((item) => {
+          const video = isVideoType(item.type ?? '');
+          const image = isImageType(item.type ?? '');
+          return (
+            <Box
+              key={item.catalog_file_id}
+              onClick={() => openItem(item)}
+              sx={{
+                position: 'relative',
+                aspectRatio: '1',
+                overflow: 'hidden',
+                bgcolor: 'action.hover',
+                borderRadius: 1,
+                cursor: 'pointer',
+              }}
+            >
+              {(image || video) && (
+                <img
+                  src={item.preview_url}
+                  alt=""
+                  loading="lazy"
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                />
+              )}
+              {video && (
+                <PlayCircleOutlinedIcon
+                  sx={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', color: 'rgba(255,255,255,0.9)', fontSize: 48 }}
+                />
+              )}
+              {!image && !video && (
+                <Box
+                  sx={{
+                    width: '100%',
+                    height: '100%',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
                   <Typography variant="body2" color="text.secondary">
                     {item.type ?? 'файл'}
                   </Typography>
-                )}
-              </Box>
-            );
-          })}
-        </Box>
-      </Stack>
+                </Box>
+              )}
+            </Box>
+          );
+        })}
+      </Box>
 
-      {lightboxIndex !== null && imageItems.length > 0 && (
-        <PublicLightbox
-          items={imageItems}
+      {lightboxIndex !== null && (
+        <Lightbox
+          open={lightboxIndex !== null}
+          files={imageFiles}
           index={lightboxIndex}
+          getSrc={(_file, idx) => imageItems[idx]?.file_url ?? ''}
           onClose={() => setLightboxIndex(null)}
           onIndexChange={setLightboxIndex}
         />
       )}
     </Box>
-  );
-}
-
-interface PublicLightboxProps {
-  items: PublicAlbumItem[];
-  index: number;
-  onClose: () => void;
-  onIndexChange: (index: number) => void;
-}
-
-function PublicLightbox({ items, index, onClose, onIndexChange }: PublicLightboxProps) {
-  const current = items[index];
-
-  const prev = () => {
-    if (items.length > 1) onIndexChange((index - 1 + items.length) % items.length);
-  };
-  const next = () => {
-    if (items.length > 1) onIndexChange((index + 1) % items.length);
-  };
-
-  return (
-    <Dialog
-      open
-      onClose={onClose}
-      maxWidth="xl"
-      fullWidth
-      slotProps={{ paper: { sx: { bgcolor: 'rgba(0,0,0,0.92)', m: 0 } } }}
-    >
-      <Box
-        sx={{
-          position: 'relative',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          minHeight: '90vh',
-        }}
-      >
-        <IconButton
-          onClick={onClose}
-          sx={{ position: 'absolute', top: 8, right: 8, color: '#fff', zIndex: 1 }}
-          aria-label="Закрыть"
-        >
-          <CloseIcon />
-        </IconButton>
-        {items.length > 1 && (
-          <IconButton onClick={prev} sx={{ position: 'absolute', left: 8, color: '#fff', zIndex: 1 }} aria-label="Предыдущее">
-            <ChevronLeftIcon fontSize="large" />
-          </IconButton>
-        )}
-        {current && (
-          <Box sx={{ textAlign: 'center', maxWidth: '100%', px: 6 }}>
-            <img
-              src={current.file_url}
-              alt=""
-              style={{ maxWidth: '100%', maxHeight: '82vh', objectFit: 'contain' }}
-            />
-          </Box>
-        )}
-        {items.length > 1 && (
-          <IconButton onClick={next} sx={{ position: 'absolute', right: 8, color: '#fff', zIndex: 1 }} aria-label="Следующее">
-            <ChevronRightIcon fontSize="large" />
-          </IconButton>
-        )}
-      </Box>
-    </Dialog>
   );
 }

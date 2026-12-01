@@ -181,6 +181,7 @@ export type FileInfoPayload =
       id: string;
       note?: string;
       tags?: string[];
+      add_tags?: string[];
       is_public?: boolean;
       status?: 'active' | 'inactive';
     }
@@ -189,6 +190,7 @@ export type FileInfoPayload =
       filename: string;
       note?: string;
       tags?: string[];
+      add_tags?: string[];
       is_public?: boolean;
       status?: 'active' | 'inactive';
     };

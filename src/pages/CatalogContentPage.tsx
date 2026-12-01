@@ -23,6 +23,7 @@ import { addAlbumItems, createAlbum, fetchAlbums, fetchCatalogContent, fetchTags
 import { errorMessageFromResponse } from '../api/client';
 import { isImageType } from '../utils/media';
 import { defaultCatalogRequest, type FileObject, type RequestParams } from '../types/models';
+import { useSelection } from '../hooks/useSelection';
 import FileCard from '../components/FileCard';
 import FilterPanel from '../components/FilterPanel';
 import PaginationBar from '../components/PaginationBar';
@@ -36,7 +37,13 @@ interface AlbumPickerState {
   newName: string;
 }
 
+interface SelectedFile {
+  id: string;
+  type: string;
+}
+
 const emptyPicker: AlbumPickerState = { open: false, albumId: '', newName: '' };
+const SELECT_ALL_PER_PAGE = 200;
 
 export default function CatalogContentPage() {
   const { server_id: serverId = '', storage_id: storageId = '' } = useParams();
@@ -45,9 +52,10 @@ export default function CatalogContentPage() {
 
   const [filter, setFilter] = useState<RequestParams>(() => defaultCatalogRequest());
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const selection = useSelection<SelectedFile>();
   const [picker, setPicker] = useState<AlbumPickerState>(emptyPicker);
   const [adding, setAdding] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
 
   const catalogQuery = useQuery({
     queryKey: queryKeys.catalogContent(serverId, storageId, filter),
@@ -72,21 +80,21 @@ export default function CatalogContentPage() {
     return (catalogQuery.data.files ?? []).filter((file) => isImageType(file.type));
   }, [catalogQuery.data]);
 
-  const files = catalogQuery.data?.files ?? [];
-
-  const selectedFiles = useMemo(
-    () => files.filter((f) => f.id && selectedIds.has(f.id)),
-    [files, selectedIds],
-  );
-
+  const total = catalogQuery.data?.pagination.items ?? 0;
   const openLightbox = (file: FileObject) => {
     const index = imageFiles.findIndex((f) => f.id === file.id || f === file);
     if (index !== -1) setLightboxIndex(index);
   };
 
+  const handleFilterChange = (next: RequestParams) => {
+    selection.clear();
+    setFilter(next);
+  };
+
   const handleTagClick = (tag: string) => {
     const index = filter.tags.indexOf(tag);
     const nextTags = index === -1 ? [...filter.tags, tag] : filter.tags.filter((t) => t !== tag);
+    selection.clear();
     setFilter((prev) => ({ ...prev, tags: nextTags, page: 1 }));
   };
 
@@ -95,22 +103,37 @@ export default function CatalogContentPage() {
     queryClient.invalidateQueries({ queryKey: queryKeys.tags(serverId) });
   };
 
-  const toggleSelect = (fileId: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(fileId)) {
-        next.delete(fileId);
-      } else {
-        next.add(fileId);
-      }
-      return next;
-    });
+  const toggleSelect = (file: FileObject) => {
+    if (file.id) selection.toggle(file.id, { id: file.id, type: file.type });
   };
 
-  const clearSelection = () => setSelectedIds(new Set());
+  const selectAll = async () => {
+    if (total === 0) return;
+    setSelectingAll(true);
+    try {
+      const pages = Math.ceil(total / SELECT_ALL_PER_PAGE);
+      const collected: SelectedFile[] = [];
+      for (let p = 1; p <= pages; p++) {
+        const res = await fetchCatalogContent(serverId, storageId, {
+          ...filter,
+          page: p,
+          per_page: SELECT_ALL_PER_PAGE,
+        });
+        for (const file of res.files) {
+          if (file.id) collected.push({ id: file.id, type: file.type });
+        }
+      }
+      selection.setMany(collected.map((f) => [f.id, f] as [string, SelectedFile]));
+    } catch (error) {
+      const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+      showToast(errorMessageFromResponse(data) || 'Ошибка загрузки', 'error');
+    } finally {
+      setSelectingAll(false);
+    }
+  };
 
   const submitToAlbum = async () => {
-    if (selectedFiles.length === 0) return;
+    if (selection.size === 0) return;
     setAdding(true);
     try {
       let albumId = picker.albumId;
@@ -118,10 +141,10 @@ export default function CatalogContentPage() {
         const album = await createAlbum({ server_id: serverId, name: picker.newName });
         albumId = album.id;
       }
-      const items = selectedFiles.map((f) => ({ catalog_file_id: f.id!, type: f.type }));
+      const items = selection.values.map((f) => ({ catalog_file_id: f.id, type: f.type }));
       const result = await addAlbumItems(albumId, items);
       setPicker(emptyPicker);
-      clearSelection();
+      selection.clear();
       queryClient.invalidateQueries({ queryKey: queryKeys.albums() });
       queryClient.invalidateQueries({ queryKey: queryKeys.albums(serverId) });
       showToast(`Добавлено ${result.added.length}, пропущено ${result.skipped.length}`, 'success');
@@ -143,21 +166,29 @@ export default function CatalogContentPage() {
 
   return (
     <Box sx={{ p: 3 }}>
-      <FilterPanel filter={filter} allTags={tagsQuery.data ?? []} onChange={setFilter} />
+      <FilterPanel filter={filter} allTags={tagsQuery.data ?? []} onChange={handleFilterChange} />
 
-      {selectedFiles.length > 0 && (
-        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
-          <Typography variant="body2">Выбрано: {selectedFiles.length}</Typography>
-          <Button
-            variant="contained"
-            size="small"
-            onClick={() => setPicker({ ...emptyPicker, open: true })}
-          >
-            В альбом
+      {catalogQuery.isSuccess && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+          <Button size="small" onClick={selectAll} disabled={selectingAll || total === 0}>
+            {selectingAll ? 'Загрузка…' : `Выбрать все (${total})`}
           </Button>
-          <Button size="small" onClick={clearSelection}>
-            Сбросить
-          </Button>
+          {selection.size > 0 && (
+            <>
+              <Typography variant="body2">Выбрано: {selection.size}</Typography>
+              <Button
+                variant="contained"
+                size="small"
+                disabled={selectingAll}
+                onClick={() => setPicker({ ...emptyPicker, open: true })}
+              >
+                В альбом
+              </Button>
+              <Button size="small" onClick={selection.clear}>
+                Сбросить
+              </Button>
+            </>
+          )}
         </Box>
       )}
 
@@ -195,8 +226,8 @@ export default function CatalogContentPage() {
                   onImageClick={openLightbox}
                   onChanged={invalidateContent}
                   selectable
-                  selected={Boolean(file.id && selectedIds.has(file.id))}
-                  onSelectChange={() => file.id && toggleSelect(file.id)}
+                  selected={Boolean(file.id && selection.has(file.id))}
+                  onSelectChange={() => toggleSelect(file)}
                 />
               ))}
             </Box>

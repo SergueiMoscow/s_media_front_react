@@ -20,6 +20,7 @@ import axios from 'axios';
 import { addAlbumItems, fetchCatalogContent, fetchStorages, queryKeys } from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import { defaultCatalogRequest, type FileObject } from '../types/models';
+import { useSelection } from '../hooks/useSelection';
 import { catalogPreviewUrl, isImageType, isVideoType } from '../utils/media';
 import PaginationBar from './PaginationBar';
 import { useToast } from './ToastContext';
@@ -31,6 +32,13 @@ interface AlbumAddFilesDialogProps {
   onClose: () => void;
   onAdded: (added: number, skipped: number) => void;
 }
+
+interface SelectedFile {
+  id: string;
+  type: string;
+}
+
+const SELECT_ALL_PER_PAGE = 200;
 
 /**
  * Диалог «Добавить файлы» в альбом: выбор хранилища узла альбома,
@@ -46,15 +54,17 @@ export default function AlbumAddFilesDialog({
   const { showToast } = useToast();
   const [storageId, setStorageId] = useState('');
   const [filter, setFilter] = useState(() => ({ ...defaultCatalogRequest(), per_page: 50 }));
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const selection = useSelection<SelectedFile>();
   const [saving, setSaving] = useState(false);
+  const [selectingAll, setSelectingAll] = useState(false);
 
   useEffect(() => {
     if (open) {
       setStorageId('');
       setFilter({ ...defaultCatalogRequest(), per_page: 50 });
-      setSelectedIds(new Set());
+      selection.clear();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   const storagesQuery = useQuery({
@@ -70,26 +80,42 @@ export default function AlbumAddFilesDialog({
   });
 
   const files = catalogQuery.data?.files ?? [];
+  const total = catalogQuery.data?.pagination.items ?? 0;
 
-  const toggle = (fileId: string) => {
-    setSelectedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(fileId)) {
-        next.delete(fileId);
-      } else {
-        next.add(fileId);
-      }
-      return next;
-    });
+  const toggle = (file: FileObject) => {
+    if (file.id) selection.toggle(file.id, { id: file.id, type: file.type });
   };
 
-  const selectedFiles = files.filter((f) => f.id && selectedIds.has(f.id));
+  const selectAll = async () => {
+    if (total === 0) return;
+    setSelectingAll(true);
+    try {
+      const pages = Math.ceil(total / SELECT_ALL_PER_PAGE);
+      const collected: SelectedFile[] = [];
+      for (let p = 1; p <= pages; p++) {
+        const res = await fetchCatalogContent(serverId, storageId, {
+          ...filter,
+          page: p,
+          per_page: SELECT_ALL_PER_PAGE,
+        });
+        for (const file of res.files) {
+          if (file.id) collected.push({ id: file.id, type: file.type });
+        }
+      }
+      selection.setMany(collected.map((f) => [f.id, f] as [string, SelectedFile]));
+    } catch (error) {
+      const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+      showToast(errorMessageFromResponse(data) || 'Ошибка загрузки', 'error');
+    } finally {
+      setSelectingAll(false);
+    }
+  };
 
   const handleAdd = async () => {
-    if (selectedFiles.length === 0) return;
+    if (selection.size === 0) return;
     setSaving(true);
     try {
-      const items = selectedFiles.map((f) => ({ catalog_file_id: f.id!, type: f.type }));
+      const items = selection.values.map((f) => ({ catalog_file_id: f.id, type: f.type }));
       const result = await addAlbumItems(albumId, items);
       onAdded(result.added.length, result.skipped.length);
       onClose();
@@ -112,7 +138,10 @@ export default function AlbumAddFilesDialog({
               labelId="add-files-storage-label"
               label="Хранилище"
               value={storageId}
-              onChange={(event) => setStorageId(event.target.value)}
+              onChange={(event) => {
+                selection.clear();
+                setStorageId(event.target.value);
+              }}
             >
               {(storagesQuery.data ?? []).map((storage) => (
                 <MenuItem key={storage.id} value={storage.id}>
@@ -142,14 +171,28 @@ export default function AlbumAddFilesDialog({
 
           {catalogQuery.isSuccess && files.length > 0 && (
             <>
+              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap' }}>
+                <Button size="small" onClick={selectAll} disabled={selectingAll || total === 0}>
+                  {selectingAll ? 'Загрузка…' : `Выбрать все (${total})`}
+                </Button>
+                {selection.size > 0 && (
+                  <>
+                    <Typography variant="body2">Выбрано: {selection.size}</Typography>
+                    <Button size="small" onClick={selection.clear}>
+                      Сбросить
+                    </Button>
+                  </>
+                )}
+              </Box>
+
               <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1.5 }}>
                 {files.map((file: FileObject) => (
                   <PickerCard
                     key={file.id ?? file.name ?? ''}
                     file={file}
                     serverId={serverId}
-                    checked={Boolean(file.id && selectedIds.has(file.id))}
-                    onToggle={() => file.id && toggle(file.id)}
+                    checked={Boolean(file.id && selection.has(file.id))}
+                    onToggle={() => toggle(file)}
                   />
                 ))}
               </Box>
@@ -167,10 +210,10 @@ export default function AlbumAddFilesDialog({
         <Button onClick={onClose}>Отмена</Button>
         <Button
           variant="contained"
-          disabled={selectedFiles.length === 0 || saving}
+          disabled={selection.size === 0 || saving || selectingAll}
           onClick={handleAdd}
         >
-          Добавить ({selectedFiles.length})
+          Добавить ({selection.size})
         </Button>
       </DialogActions>
     </Dialog>

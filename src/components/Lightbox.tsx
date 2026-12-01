@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { Box, Dialog, IconButton, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
@@ -10,12 +10,16 @@ interface LightboxProps {
   open: boolean;
   files: FileObject[];
   index: number;
-  server: string;
-  storage: string;
+  server?: string;
+  storage?: string;
   folderPath?: string;
+  /** Готовый URL файла (например, подписанный) — если задан, берётся вместо fileUrl(). */
+  getSrc?: (file: FileObject, index: number) => string;
   onClose: () => void;
   onIndexChange: (index: number) => void;
 }
+
+const SWIPE_THRESHOLD = 50;
 
 export default function Lightbox({
   open,
@@ -24,21 +28,25 @@ export default function Lightbox({
   server,
   storage,
   folderPath = '',
+  getSrc,
   onClose,
   onIndexChange,
 }: LightboxProps) {
   const current = files[index];
+  const touchStartX = useRef<number | null>(null);
+
+  const src = current
+    ? getSrc
+      ? getSrc(current, index)
+      : fileUrl(server ?? '', storage ?? '', current, folderPath)
+    : '';
+  const caption = current ? current.name || current.note || '' : '';
 
   const prev = () => {
-    if (files.length > 1) {
-      onIndexChange((index - 1 + files.length) % files.length);
-    }
+    if (files.length > 1) onIndexChange((index - 1 + files.length) % files.length);
   };
-
   const next = () => {
-    if (files.length > 1) {
-      onIndexChange((index + 1) % files.length);
-    }
+    if (files.length > 1) onIndexChange((index + 1) % files.length);
   };
 
   useEffect(() => {
@@ -52,54 +60,87 @@ export default function Lightbox({
     return () => window.removeEventListener('keydown', handler);
   });
 
+  const navButton = {
+    position: 'absolute',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    color: '#fff',
+    bgcolor: 'rgba(0,0,0,0.4)',
+    zIndex: 2,
+    '&:hover': { bgcolor: 'rgba(0,0,0,0.6)' },
+  };
+
   return (
     <Dialog
       open={open}
       onClose={onClose}
-      maxWidth="xl"
-      fullWidth
-      slotProps={{ paper: { sx: { bgcolor: 'rgba(0,0,0,0.92)', m: 0 } } }}
+      fullScreen
+      slotProps={{ paper: { sx: { bgcolor: '#000', m: 0, p: 0, maxWidth: '100vw', maxHeight: '100dvh' } } }}
     >
-      <Box sx={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '90vh' }}>
-        <IconButton
-          onClick={onClose}
-          sx={{ position: 'absolute', top: 8, right: 8, color: '#fff', zIndex: 1 }}
-          aria-label="Закрыть"
-        >
+      <Box
+        onTouchStart={(event) => {
+          touchStartX.current = event.touches[0]?.clientX ?? null;
+        }}
+        onTouchEnd={(event) => {
+          if (touchStartX.current == null) return;
+          const endX = event.changedTouches[0]?.clientX ?? touchStartX.current;
+          const dx = endX - touchStartX.current;
+          touchStartX.current = null;
+          if (Math.abs(dx) < SWIPE_THRESHOLD) return;
+          if (dx > 0) prev();
+          else next();
+        }}
+        sx={{
+          position: 'relative',
+          width: '100vw',
+          height: '100dvh',
+          overflow: 'hidden',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        {current && (
+          <img
+            src={src}
+            alt={caption || ''}
+            style={{ maxWidth: '100vw', maxHeight: '100dvh', objectFit: 'contain' }}
+          />
+        )}
+
+        <IconButton onClick={onClose} sx={{ position: 'absolute', top: 8, right: 8, color: '#fff', bgcolor: 'rgba(0,0,0,0.4)', zIndex: 2 }} aria-label="Закрыть">
           <CloseIcon />
         </IconButton>
 
         {files.length > 1 && (
-          <IconButton
-            onClick={prev}
-            sx={{ position: 'absolute', left: 8, color: '#fff', zIndex: 1 }}
-            aria-label="Предыдущее"
-          >
-            <ChevronLeftIcon fontSize="large" />
+          <IconButton onClick={prev} sx={{ left: 8, ...navButton }} aria-label="Предыдущее">
+            <ChevronLeftIcon />
           </IconButton>
-        )}
-
-        {current && (
-          <Box sx={{ textAlign: 'center', maxWidth: '100%', px: 6 }}>
-            <img
-              src={fileUrl(server, storage, current, folderPath)}
-              alt={current.name ?? current.note ?? ''}
-              style={{ maxWidth: '100%', maxHeight: '82vh', objectFit: 'contain' }}
-            />
-            <Typography variant="body2" sx={{ color: '#fff', mt: 1 }}>
-              {current.name || current.note || ''}
-            </Typography>
-          </Box>
         )}
 
         {files.length > 1 && (
-          <IconButton
-            onClick={next}
-            sx={{ position: 'absolute', right: 8, color: '#fff', zIndex: 1 }}
-            aria-label="Следующее"
-          >
-            <ChevronRightIcon fontSize="large" />
+          <IconButton onClick={next} sx={{ right: 8, ...navButton }} aria-label="Следующее">
+            <ChevronRightIcon />
           </IconButton>
+        )}
+
+        {caption && (
+          <Box
+            sx={{
+              position: 'absolute',
+              bottom: 0,
+              left: 0,
+              right: 0,
+              px: 2,
+              py: 1,
+              bgcolor: 'rgba(0,0,0,0.4)',
+              zIndex: 2,
+            }}
+          >
+            <Typography variant="body2" sx={{ color: '#fff', textAlign: 'center' }}>
+              {caption}
+            </Typography>
+          </Box>
         )}
       </Box>
     </Dialog>

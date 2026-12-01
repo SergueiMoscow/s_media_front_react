@@ -3,8 +3,6 @@ import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -35,6 +33,12 @@ import Lightbox from '../components/Lightbox';
 import AlbumAddFilesDialog from '../components/AlbumAddFilesDialog';
 import AlbumShareDialog from '../components/AlbumShareDialog';
 import { useToast } from '../components/ToastContext';
+
+const GRID_COLUMNS = {
+  gridTemplateColumns: 'repeat(2, 1fr)',
+  '@media (min-width: 400px)': { gridTemplateColumns: 'repeat(3, 1fr)' },
+  '@media (min-width: 600px)': { gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))' },
+};
 
 export default function AlbumDetailPage() {
   const { album_id: albumId = '' } = useParams();
@@ -130,23 +134,49 @@ export default function AlbumDetailPage() {
   }
 
   return (
-    <Box sx={{ p: 3 }}>
+    <Box sx={{ p: { xs: 0.5, sm: 3 } }}>
       <Stack direction="row" spacing={1} sx={{ alignItems: 'center', mb: 2 }}>
         <IconButton onClick={() => navigate('/albums')} aria-label="Назад к альбомам">
           <ArrowBackIcon />
         </IconButton>
-        <Typography variant="h5" sx={{ flexGrow: 1, wordBreak: 'break-word' }}>
+        <Typography variant="h5" sx={{ flexGrow: 1, wordBreak: 'break-word', fontSize: { xs: '1.2rem', sm: '1.5rem' } }}>
           {album.name}
         </Typography>
         <IconButton onClick={openRename} aria-label="Переименовать">
           <EditIcon />
         </IconButton>
-        <Button variant="outlined" startIcon={<AddIcon />} onClick={() => setAddFilesOpen(true)}>
+
+        <Button
+          variant="outlined"
+          startIcon={<AddIcon />}
+          onClick={() => setAddFilesOpen(true)}
+          sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
+        >
           Добавить файлы
         </Button>
-        <Button variant="contained" startIcon={<ShareIcon />} onClick={() => setShareOpen(true)}>
+        <IconButton
+          onClick={() => setAddFilesOpen(true)}
+          aria-label="Добавить файлы"
+          sx={{ display: { xs: 'inline-flex', sm: 'none' } }}
+        >
+          <AddIcon />
+        </IconButton>
+
+        <Button
+          variant="contained"
+          startIcon={<ShareIcon />}
+          onClick={() => setShareOpen(true)}
+          sx={{ display: { xs: 'none', sm: 'inline-flex' } }}
+        >
           Поделиться
         </Button>
+        <IconButton
+          onClick={() => setShareOpen(true)}
+          aria-label="Поделиться"
+          sx={{ display: { xs: 'inline-flex', sm: 'none' } }}
+        >
+          <ShareIcon />
+        </IconButton>
       </Stack>
 
       {itemsQuery.isLoading && (
@@ -168,57 +198,78 @@ export default function AlbumDetailPage() {
       )}
 
       {itemsQuery.isSuccess && items.length > 0 && (
-        <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
+        <Box sx={{ display: 'grid', gap: { xs: 0.5, sm: 2 }, ...GRID_COLUMNS }}>
           {items.map((item) => {
             const image = isImageType(item.type ?? '');
             const video = isVideoType(item.type ?? '');
             return (
-              <Card key={item.id} sx={{ width: 180, position: 'relative' }}>
-                <IconButton
-                  size="small"
-                  color="error"
-                  aria-label="Удалить элемент"
-                  onClick={() => setDeleteTarget(item)}
-                  sx={{ position: 'absolute', top: 4, right: 4, zIndex: 1 }}
-                >
-                  <DeleteIcon fontSize="small" />
-                </IconButton>
+              <Box key={item.id}>
                 <Box
                   sx={{
-                    display: 'flex',
-                    justifyContent: 'center',
-                    alignItems: 'center',
-                    bgcolor: 'action.hover',
-                    height: 150,
-                    cursor: 'pointer',
                     position: 'relative',
+                    aspectRatio: '1',
+                    overflow: 'hidden',
+                    bgcolor: 'action.hover',
+                    borderRadius: 1,
                   }}
-                  onClick={() => openItem(item)}
                 >
-                  {image || video ? (
-                    <img
-                      src={catalogPreviewUrl(album.server_id, item.catalog_file_id)}
-                      alt=""
-                      loading="lazy"
-                      style={{ maxWidth: '100%', maxHeight: 150, objectFit: 'contain' }}
-                    />
-                  ) : (
-                    <Typography variant="caption" color="text.secondary">
-                      {item.type ?? 'файл'}
-                    </Typography>
-                  )}
-                  {video && (
-                    <PlayCircleOutlinedIcon
-                      sx={{ position: 'absolute', color: 'rgba(255,255,255,0.9)', fontSize: 40 }}
-                    />
-                  )}
+                  <Box
+                    onClick={() => openItem(item)}
+                    sx={{ width: '100%', height: '100%', cursor: 'pointer', position: 'relative' }}
+                  >
+                    {image || video ? (
+                      <img
+                        src={catalogPreviewUrl(album.server_id, item.catalog_file_id)}
+                        alt=""
+                        loading="lazy"
+                        style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                      />
+                    ) : (
+                      <Box
+                        sx={{
+                          width: '100%',
+                          height: '100%',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                        }}
+                      >
+                        <Typography variant="caption" color="text.secondary">
+                          {item.type ?? 'файл'}
+                        </Typography>
+                      </Box>
+                    )}
+                    {video && (
+                      <PlayCircleOutlinedIcon
+                        sx={{ position: 'absolute', top: '50%', left: '50%', transform: 'translate(-50%, -50%)', color: 'rgba(255,255,255,0.9)', fontSize: 40 }}
+                      />
+                    )}
+                  </Box>
+                  <IconButton
+                    size="small"
+                    aria-label="Удалить элемент"
+                    onClick={() => setDeleteTarget(item)}
+                    sx={{
+                      position: 'absolute',
+                      top: 4,
+                      right: 4,
+                      zIndex: 2,
+                      color: '#fff',
+                      bgcolor: 'rgba(0,0,0,0.4)',
+                      '&:hover': { bgcolor: 'rgba(0,0,0,0.6)' },
+                    }}
+                  >
+                    <DeleteIcon fontSize="small" />
+                  </IconButton>
                 </Box>
-                <CardContent sx={{ py: 0.5 }}>
-                  <Typography variant="caption" color="text.secondary">
-                    {item.type ?? 'файл'}
-                  </Typography>
-                </CardContent>
-              </Card>
+                <Typography
+                  variant="caption"
+                  color="text.secondary"
+                  sx={{ display: { xs: 'none', sm: 'block' }, mt: 0.25 }}
+                >
+                  {item.type ?? 'файл'}
+                </Typography>
+              </Box>
             );
           })}
         </Box>
