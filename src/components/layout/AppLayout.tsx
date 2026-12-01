@@ -20,6 +20,7 @@ import DnsOutlinedIcon from '@mui/icons-material/DnsOutlined';
 import InfoOutlinedIcon from '@mui/icons-material/InfoOutlined';
 import InsightsIcon from '@mui/icons-material/Insights';
 import FaceOutlinedIcon from '@mui/icons-material/FaceOutlined';
+import CollectionsOutlinedIcon from '@mui/icons-material/CollectionsOutlined';
 import DarkModeIcon from '@mui/icons-material/DarkMode';
 import LightModeIcon from '@mui/icons-material/LightMode';
 import ExpandLess from '@mui/icons-material/ExpandLess';
@@ -59,6 +60,7 @@ export default function AppLayout() {
     { title: 'Серверы', path: '/storages', icon: <DnsOutlinedIcon />, requiresAuth: true },
     { title: 'Анализатор', path: '/analyzer', icon: <InsightsIcon />, requiresAuth: true },
     { title: 'Лица', path: '/faces', icon: <FaceOutlinedIcon />, requiresAuth: true },
+    { title: 'Альбомы', path: '/albums', icon: <CollectionsOutlinedIcon />, requiresAuth: true },
     { title: 'О системе', path: '/about', icon: <InfoOutlinedIcon />, requiresAuth: false },
   ];
 

@@ -3,6 +3,7 @@ import {
   Box,
   Card,
   CardContent,
+  Checkbox,
   FormControlLabel,
   IconButton,
   Switch,
@@ -29,6 +30,9 @@ interface FileCardProps {
   onTagClick?: (tag: string) => void;
   onImageClick?: (file: FileObject) => void;
   onChanged?: () => void;
+  selectable?: boolean;
+  selected?: boolean;
+  onSelectChange?: (selected: boolean) => void;
 }
 
 export default function FileCard({
@@ -40,6 +44,9 @@ export default function FileCard({
   onTagClick,
   onImageClick,
   onChanged,
+  selectable = false,
+  selected = false,
+  onSelectChange,
 }: FileCardProps) {
   const { showToast } = useToast();
   const [saving, setSaving] = useState(false);
@@ -93,6 +100,7 @@ export default function FileCard({
     <Card sx={{ width: 300, display: 'flex', flexDirection: 'column' }}>
       <Box
         sx={{
+          position: 'relative',
           display: 'flex',
           justifyContent: 'center',
           alignItems: 'center',
@@ -100,6 +108,15 @@ export default function FileCard({
           minHeight: 180,
         }}
       >
+        {selectable && (
+          <Checkbox
+            checked={selected}
+            onChange={(event) => onSelectChange?.(event.target.checked)}
+            onClick={(event) => event.stopPropagation()}
+            sx={{ position: 'absolute', top: 4, left: 4, zIndex: 1 }}
+            aria-label="Выбрать файл"
+          />
+        )}
         {image && (
           <img
             src={preview}

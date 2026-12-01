@@ -1,9 +1,25 @@
 import { useMemo, useState } from 'react';
-import { Alert, Box, CircularProgress } from '@mui/material';
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Select,
+  Stack,
+  TextField,
+  Typography,
+} from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import axios from 'axios';
-import { fetchCatalogContent, fetchTags, queryKeys } from '../api';
+import { addAlbumItems, createAlbum, fetchAlbums, fetchCatalogContent, fetchTags, queryKeys } from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import { isImageType } from '../utils/media';
 import { defaultCatalogRequest, type FileObject, type RequestParams } from '../types/models';
@@ -12,13 +28,26 @@ import FilterPanel from '../components/FilterPanel';
 import PaginationBar from '../components/PaginationBar';
 import Lightbox from '../components/Lightbox';
 import EmptyState from '../components/EmptyState';
+import { useToast } from '../components/ToastContext';
+
+interface AlbumPickerState {
+  open: boolean;
+  albumId: string; // '' = создать новый
+  newName: string;
+}
+
+const emptyPicker: AlbumPickerState = { open: false, albumId: '', newName: '' };
 
 export default function CatalogContentPage() {
   const { server_id: serverId = '', storage_id: storageId = '' } = useParams();
   const queryClient = useQueryClient();
+  const { showToast } = useToast();
 
   const [filter, setFilter] = useState<RequestParams>(() => defaultCatalogRequest());
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [picker, setPicker] = useState<AlbumPickerState>(emptyPicker);
+  const [adding, setAdding] = useState(false);
 
   const catalogQuery = useQuery({
     queryKey: queryKeys.catalogContent(serverId, storageId, filter),
@@ -32,10 +61,23 @@ export default function CatalogContentPage() {
     enabled: Boolean(serverId),
   });
 
+  const albumsQuery = useQuery({
+    queryKey: queryKeys.albums(serverId),
+    queryFn: () => fetchAlbums(serverId),
+    enabled: picker.open && Boolean(serverId),
+  });
+
   const imageFiles = useMemo(() => {
     if (!catalogQuery.data) return [];
     return (catalogQuery.data.files ?? []).filter((file) => isImageType(file.type));
   }, [catalogQuery.data]);
+
+  const files = catalogQuery.data?.files ?? [];
+
+  const selectedFiles = useMemo(
+    () => files.filter((f) => f.id && selectedIds.has(f.id)),
+    [files, selectedIds],
+  );
 
   const openLightbox = (file: FileObject) => {
     const index = imageFiles.findIndex((f) => f.id === file.id || f === file);
@@ -53,6 +95,44 @@ export default function CatalogContentPage() {
     queryClient.invalidateQueries({ queryKey: queryKeys.tags(serverId) });
   };
 
+  const toggleSelect = (fileId: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(fileId)) {
+        next.delete(fileId);
+      } else {
+        next.add(fileId);
+      }
+      return next;
+    });
+  };
+
+  const clearSelection = () => setSelectedIds(new Set());
+
+  const submitToAlbum = async () => {
+    if (selectedFiles.length === 0) return;
+    setAdding(true);
+    try {
+      let albumId = picker.albumId;
+      if (!albumId) {
+        const album = await createAlbum({ server_id: serverId, name: picker.newName });
+        albumId = album.id;
+      }
+      const items = selectedFiles.map((f) => ({ catalog_file_id: f.id!, type: f.type }));
+      const result = await addAlbumItems(albumId, items);
+      setPicker(emptyPicker);
+      clearSelection();
+      queryClient.invalidateQueries({ queryKey: queryKeys.albums() });
+      queryClient.invalidateQueries({ queryKey: queryKeys.albums(serverId) });
+      showToast(`Добавлено ${result.added.length}, пропущено ${result.skipped.length}`, 'success');
+    } catch (error) {
+      const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+      showToast(errorMessageFromResponse(data) || 'Ошибка добавления в альбом', 'error');
+    } finally {
+      setAdding(false);
+    }
+  };
+
   if (!serverId || !storageId) {
     return (
       <Box sx={{ p: 3 }}>
@@ -64,6 +144,22 @@ export default function CatalogContentPage() {
   return (
     <Box sx={{ p: 3 }}>
       <FilterPanel filter={filter} allTags={tagsQuery.data ?? []} onChange={setFilter} />
+
+      {selectedFiles.length > 0 && (
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 2 }}>
+          <Typography variant="body2">Выбрано: {selectedFiles.length}</Typography>
+          <Button
+            variant="contained"
+            size="small"
+            onClick={() => setPicker({ ...emptyPicker, open: true })}
+          >
+            В альбом
+          </Button>
+          <Button size="small" onClick={clearSelection}>
+            Сбросить
+          </Button>
+        </Box>
+      )}
 
       {catalogQuery.isLoading && (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
@@ -98,6 +194,9 @@ export default function CatalogContentPage() {
                   onTagClick={handleTagClick}
                   onImageClick={openLightbox}
                   onChanged={invalidateContent}
+                  selectable
+                  selected={Boolean(file.id && selectedIds.has(file.id))}
+                  onSelectChange={() => file.id && toggleSelect(file.id)}
                 />
               ))}
             </Box>
@@ -124,6 +223,49 @@ export default function CatalogContentPage() {
           onIndexChange={setLightboxIndex}
         />
       )}
+
+      {/* Диалог «В альбом» */}
+      <Dialog open={picker.open} onClose={() => setPicker(emptyPicker)} maxWidth="xs" fullWidth>
+        <DialogTitle>В альбом</DialogTitle>
+        <DialogContent>
+          <Stack spacing={2} sx={{ mt: 1 }}>
+            <FormControl fullWidth>
+              <InputLabel id="album-picker-label">Альбом</InputLabel>
+              <Select
+                labelId="album-picker-label"
+                label="Альбом"
+                value={picker.albumId}
+                onChange={(event) => setPicker((p) => ({ ...p, albumId: event.target.value }))}
+              >
+                <MenuItem value="">— создать новый —</MenuItem>
+                {(albumsQuery.data ?? []).map((album) => (
+                  <MenuItem key={album.id} value={album.id}>
+                    {album.name}
+                  </MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+            {picker.albumId === '' && (
+              <TextField
+                label="Название нового альбома"
+                value={picker.newName}
+                onChange={(event) => setPicker((p) => ({ ...p, newName: event.target.value }))}
+                fullWidth
+              />
+            )}
+          </Stack>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setPicker(emptyPicker)}>Отмена</Button>
+          <Button
+            variant="contained"
+            disabled={adding || (picker.albumId === '' && !picker.newName.trim())}
+            onClick={submitToAlbum}
+          >
+            OK
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 }

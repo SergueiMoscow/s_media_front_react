@@ -11,6 +11,9 @@ import CatalogContentPage from './pages/CatalogContentPage';
 import AnalyzerPage from './pages/AnalyzerPage';
 import AnalyzerDetailPage from './pages/AnalyzerDetailPage';
 import FacesPage from './pages/FacesPage';
+import AlbumsPage from './pages/AlbumsPage';
+import AlbumDetailPage from './pages/AlbumDetailPage';
+import PublicAlbumPage from './pages/PublicAlbumPage';
 
 export default function App() {
   return (
@@ -36,10 +39,15 @@ export default function App() {
               <Route path="analyzer" element={<AnalyzerPage />} />
               <Route path="analyzer/:server_id" element={<AnalyzerDetailPage />} />
               <Route path="faces" element={<FacesPage />} />
+              <Route path="albums" element={<AlbumsPage />} />
+              <Route path="albums/:album_id" element={<AlbumDetailPage />} />
             </Route>
 
             <Route path="*" element={<Navigate to="/" replace />} />
           </Route>
+
+          {/* Публичная страница альбома — вне AppLayout (без меню/логина). */}
+          <Route path="/s/:token" element={<PublicAlbumPage />} />
         </Routes>
       </AuthProvider>
     </BrowserRouter>

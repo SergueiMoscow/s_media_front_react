@@ -25,6 +25,7 @@ import type {
   PeopleParams,
   PersonSummary,
 } from '../types/analyzer';
+import type { Album, AlbumItem, PublicAlbum, ShareLink } from '../types/albums';
 
 // ---------------------------------------------------------------------------
 // Аутентификация
@@ -375,6 +376,103 @@ export async function unpromoteFace(serverId: string, faceId: number): Promise<v
 }
 
 // ---------------------------------------------------------------------------
+// Альбомы
+// ---------------------------------------------------------------------------
+
+/** Результат пакетного добавления элементов в альбом. */
+export interface BatchAddResult {
+  added: AlbumItem[];
+  skipped: string[];
+}
+
+export async function fetchAlbums(serverId?: string): Promise<Album[]> {
+  const response = await apiClient.get<Album[]>('/albums/', {
+    params: serverId ? { server_id: serverId } : undefined,
+  });
+  // API отдаёт server_id числом, а тип Album.server_id объявлен строкой — приводим.
+  return (response.data ?? []).map((a) => ({ ...a, server_id: String(a.server_id) }));
+}
+
+export async function createAlbum(data: { server_id: string; name: string }): Promise<Album> {
+  const response = await apiClient.post<Album>('/albums/', data);
+  return { ...response.data, server_id: String(response.data.server_id) };
+}
+
+export async function updateAlbum(id: string, data: { name: string }): Promise<Album> {
+  const response = await apiClient.patch<Album>(`/albums/${id}/`, data);
+  return { ...response.data, server_id: String(response.data.server_id) };
+}
+
+export async function deleteAlbum(id: string): Promise<void> {
+  await apiClient.delete(`/albums/${id}/`);
+}
+
+export async function fetchAlbumItems(albumId: string): Promise<AlbumItem[]> {
+  const response = await apiClient.get<AlbumItem[]>(`/albums/${albumId}/items/`);
+  return response.data ?? [];
+}
+
+export async function addAlbumItem(
+  albumId: string,
+  data: { catalog_file_id: string; type?: string },
+): Promise<AlbumItem> {
+  const response = await apiClient.post<AlbumItem>(`/albums/${albumId}/items/`, data);
+  return response.data;
+}
+
+export async function addAlbumItems(
+  albumId: string,
+  items: { catalog_file_id: string; type?: string }[],
+): Promise<BatchAddResult> {
+  const response = await apiClient.post<BatchAddResult>(`/albums/${albumId}/items/batch/`, {
+    items,
+  });
+  return response.data;
+}
+
+export async function updateAlbumItem(
+  albumId: string,
+  itemId: string,
+  data: { sort_order: number },
+): Promise<AlbumItem> {
+  const response = await apiClient.patch<AlbumItem>(
+    `/albums/${albumId}/items/${itemId}/`,
+    data,
+  );
+  return response.data;
+}
+
+export async function deleteAlbumItem(albumId: string, itemId: string): Promise<void> {
+  await apiClient.delete(`/albums/${albumId}/items/${itemId}/`);
+}
+
+export async function createShareLink(
+  albumId: string,
+  data: { expires_at?: string | null } = {},
+): Promise<ShareLink> {
+  const response = await apiClient.post<ShareLink>(`/albums/${albumId}/share/`, data);
+  return response.data;
+}
+
+export async function fetchShareLinks(albumId: string): Promise<ShareLink[]> {
+  const response = await apiClient.get<ShareLink[]>(`/albums/${albumId}/share/`);
+  return response.data ?? [];
+}
+
+export async function revokeShareLink(albumId: string, token: string): Promise<void> {
+  await apiClient.delete(`/albums/${albumId}/share/${token}/`);
+}
+
+/**
+ * Публичная страница альбома (без JWT). Обычный axios, не apiClient:
+ * 401/404 не должен вызывать редирект на /login.
+ */
+export async function fetchPublicAlbum(token: string): Promise<PublicAlbum> {
+  const response = await axios.get<PublicAlbum>(`${BASE_URL}/s/${token}`);
+  return response.data;
+}
+
+// ---------------------------------------------------------------------------
 // Ключи TanStack Query
 // ---------------------------------------------------------------------------
 
@@ -409,4 +507,8 @@ export const queryKeys = {
     ['clusterFaces', serverId, clusterId, params] as const,
   candidates: (serverId: string, personId: string, params: CandidatesParams) =>
     ['candidates', serverId, personId, params] as const,
+  albums: (serverId?: string) => ['albums', serverId ?? 'all'] as const,
+  albumItems: (albumId: string) => ['albumItems', albumId] as const,
+  shareLinks: (albumId: string) => ['shareLinks', albumId] as const,
+  publicAlbum: (token: string) => ['publicAlbum', token] as const,
 };

@@ -54,6 +54,11 @@ export function catalogPreviewUrl(serverId: string, id: string): string {
   return `${BASE_URL}/preview/${serverId}/${id}/`;
 }
 
+/** URL файла целиком для элемента каталога (по id). */
+export function catalogFileUrl(serverId: string, id: string): string {
+  return `${BASE_URL}/file/${serverId}/${id}/`;
+}
+
 /** Картинка-заглушка папки (коллаж из N иконок-папок). */
 export function foldersImageUrl(foldersCount: number): string {
   return `${BASE_URL}/folders_image?folders=${foldersCount}&timestamp=${Date.now()}&rand=${Math.random()}`;
