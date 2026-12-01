@@ -139,12 +139,22 @@ export default function FacesDialog({
     setSelectingAll(true);
     try {
       const collected: AnalyzerFace[] = [];
+      let skippedRejected = 0;
       for (let offset = 0; offset < total; offset += SELECT_ALL_LIMIT) {
         const pageData = await fetchFaces({ limit: SELECT_ALL_LIMIT, offset });
-        collected.push(...pageData.items);
+        for (const face of pageData.items) {
+          if (face.status === 'rejected') {
+            skippedRejected += 1;
+          } else {
+            collected.push(face);
+          }
+        }
         if (pageData.items.length === 0) break;
       }
       selection.setMany(collected.map((f) => [String(f.id), f] as [string, AnalyzerFace]));
+      if (skippedRejected > 0) {
+        showToast(`Выбрано ${collected.length}, отклонённые (${skippedRejected}) пропущены`, 'info');
+      }
     } catch (error) {
       handleError(error, 'Ошибка загрузки');
     } finally {
@@ -179,20 +189,30 @@ export default function FacesDialog({
     const selected = selection.values;
     if (selected.length === 0) return;
     const toPromote = selected.filter((f) => f.catalog_file_id == null);
-    const already = selected.length - toPromote.length;
     // Один промоушен на scanned_file_id (несколько лиц одного файла → один запрос).
     const byFile = new Map<number, AnalyzerFace>();
     for (const face of toPromote) {
       if (!byFile.has(face.scanned_file_id)) byFile.set(face.scanned_file_id, face);
     }
-    const unique = Array.from(byFile.values());
+    const uniqueToPromote = Array.from(byFile.values());
+
+    // «Уже были» считаем в файлах: уникальные scanned_file_id среди уже находящихся
+    // в каталоге и не входящих в промотируемые.
+    const promoteFileIds = new Set(uniqueToPromote.map((f) => f.scanned_file_id));
+    const alreadyFileIds = new Set<number>();
+    for (const face of selected) {
+      if (face.catalog_file_id != null && !promoteFileIds.has(face.scanned_file_id)) {
+        alreadyFileIds.add(face.scanned_file_id);
+      }
+    }
+    const already = alreadyFileIds.size;
 
     setPromoting(true);
     try {
-      const { failed } = await runPool(unique, 4, (face) =>
+      const { failed } = await runPool(uniqueToPromote, 4, (face) =>
         promoteFace(serverId, face.id, face.person_name ?? ''),
       );
-      const ok = unique.length - failed.length;
+      const ok = uniqueToPromote.length - failed.length;
       showToast(
         `В каталог: ${ok}, уже были: ${already}, ошибок: ${failed.length}`,
         failed.length === 0 ? 'success' : 'warning',

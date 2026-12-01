@@ -103,11 +103,11 @@ export default function FolderContentPage() {
   };
 
   const selectAll = async () => {
-    const total = folderContentQuery.data?.pagination.items ?? 0;
-    if (total === 0) return;
+    const fileCount = folderContentQuery.data?.results.files_count.direct ?? 0;
+    if (fileCount === 0) return;
     setSelectingAll(true);
     try {
-      const pages = Math.ceil(total / PAGE_SIZE);
+      const pages = Math.ceil((folderContentQuery.data?.pagination.items ?? 0) / PAGE_SIZE);
       const collected: SelectedStorageFile[] = [];
       for (let p = 1; p <= pages; p++) {
         const res = await fetchFolderContent(server, storage, folderPath, p);
@@ -165,7 +165,9 @@ export default function FolderContentPage() {
       selection.clear();
       setTagOpen(false);
       setTagInput('');
-      invalidateContent();
+      // Инвалидируем все страницы папки (по префиксу), а не только текущую.
+      queryClient.invalidateQueries({ queryKey: ['folderContent', server, storage, folderPath] });
+      queryClient.invalidateQueries({ queryKey: queryKeys.tags(server) });
     } finally {
       setApplyingTag(false);
       setTagProgress(null);
@@ -242,8 +244,8 @@ export default function FolderContentPage() {
       </Box>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
-        <Button size="small" onClick={selectAll} disabled={selectingAll || data.pagination.items === 0}>
-          {selectingAll ? 'Загрузка…' : `Выбрать все (${data.pagination.items})`}
+        <Button size="small" onClick={selectAll} disabled={selectingAll || data.results.files_count.direct === 0}>
+          {selectingAll ? 'Загрузка…' : `Выбрать все файлы (${data.results.files_count.direct})`}
         </Button>
         {selection.size > 0 && (
           <>
