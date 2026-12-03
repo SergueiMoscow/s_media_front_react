@@ -3,6 +3,7 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   CircularProgress,
   Dialog,
   DialogActions,
@@ -25,6 +26,7 @@ import axios from 'axios';
 import { deleteAlbumItem, fetchAlbumItems, fetchAlbums, queryKeys, updateAlbum } from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import type { AlbumItem } from '../types/albums';
+import { useAlbumFilter } from '../hooks/useAlbumFilter';
 import type { FileObject } from '../types/models';
 import { catalogFileUrl, catalogPreviewUrl, isImageType, isVideoType } from '../utils/media';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -64,10 +66,22 @@ export default function AlbumDetailPage() {
 
   const items = itemsQuery.data ?? [];
 
-  const imageItems = useMemo(() => items.filter((i) => isImageType(i.type ?? '')), [items]);
+  const { query, setQuery, selectedTags, toggleTag, allTags, filtered } = useAlbumFilter(items);
+  const filterActive = query.trim() !== '' || selectedTags.length > 0;
+
+  const imageItems = useMemo(
+    () => filtered.filter((i) => isImageType(i.type ?? '')),
+    [filtered],
+  );
   const imageFiles: FileObject[] = useMemo(
     () =>
-      imageItems.map((i) => ({ id: i.catalog_file_id, type: i.type ?? '', name: null, size: 0 })),
+      imageItems.map((i) => ({
+        id: i.catalog_file_id,
+        type: i.type ?? '',
+        name: null,
+        note: i.note,
+        size: 0,
+      })),
     [imageItems],
   );
 
@@ -193,13 +207,46 @@ export default function AlbumDetailPage() {
         </Alert>
       )}
 
-      {itemsQuery.isSuccess && items.length === 0 && (
-        <EmptyState message="В альбоме пока нет файлов." />
+      {itemsQuery.isSuccess && items.length > 0 && (
+        <Stack spacing={1.5} sx={{ mb: 2 }}>
+          <TextField
+            size="small"
+            fullWidth
+            placeholder="Поиск по описанию…"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          {allTags.length > 0 && (
+            <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
+              {allTags.map((tag) => {
+                const selected = selectedTags.includes(tag);
+                return (
+                  <Chip
+                    key={tag}
+                    label={tag}
+                    size="small"
+                    color={selected ? 'primary' : 'default'}
+                    variant={selected ? 'filled' : 'outlined'}
+                    onClick={() => toggleTag(tag)}
+                  />
+                );
+              })}
+            </Box>
+          )}
+        </Stack>
       )}
 
-      {itemsQuery.isSuccess && items.length > 0 && (
+      {itemsQuery.isSuccess && filtered.length === 0 && (
+        <EmptyState
+          message={
+            items.length === 0 && !filterActive ? 'В альбоме пока нет файлов.' : 'Ничего не найдено.'
+          }
+        />
+      )}
+
+      {itemsQuery.isSuccess && filtered.length > 0 && (
         <Box sx={{ display: 'grid', gap: { xs: 0.5, sm: 2 }, ...GRID_COLUMNS }}>
-          {items.map((item) => {
+          {filtered.map((item) => {
             const image = isImageType(item.type ?? '');
             const video = isVideoType(item.type ?? '');
             return (
@@ -262,13 +309,36 @@ export default function AlbumDetailPage() {
                     <DeleteIcon fontSize="small" />
                   </IconButton>
                 </Box>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ display: { xs: 'none', sm: 'block' }, mt: 0.25 }}
-                >
-                  {item.type ?? 'файл'}
-                </Typography>
+                <Box sx={{ mt: 0.25, px: 0.25 }}>
+                  {item.note && (
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{
+                        display: 'block',
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {item.note}
+                    </Typography>
+                  )}
+                  {item.tags.length > 0 && (
+                    <Box
+                      sx={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        gap: 0.5,
+                        mt: item.note ? 0.25 : 0,
+                      }}
+                    >
+                      {item.tags.map((tag) => (
+                        <Chip key={tag} label={tag} size="small" onClick={() => toggleTag(tag)} />
+                      ))}
+                    </Box>
+                  )}
+                </Box>
               </Box>
             );
           })}
