@@ -38,5 +38,6 @@ jobs:
           tags: |
             ${{ env.IMAGE }}:latest
             ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:${{ github.ref_name }}
           build-args: |
             VITE_BACKEND_URL=${{ vars.VITE_BACKEND_URL }}
