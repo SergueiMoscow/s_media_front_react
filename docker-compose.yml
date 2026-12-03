@@ -1,6 +1,6 @@
 services:
   front:
-    image: ghcr.io/sergueimoscow/s_media_front_react:latest
+    image: ghcr.io/sergueimoscow/s_media_front_react:${IMAGE_TAG:-latest}
     build:
       context: .
       args:
