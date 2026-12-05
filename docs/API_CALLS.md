@@ -39,6 +39,28 @@
 | 19 | POST | `/storage/fileinfo/{server}/{storage}/` | — | `{ id \| (folder_path, filename) } + (note \| tags \| is_public)` | — (не читается) | Хранилища/Каталог (редактирование) | ✅ |
 | 20 | GET | `/catalog/tags/{server_id}/` | — | — | `results[]` (теги) | Хранилища/Каталог (список тегов) | ✅ |
 | 21 | GET | `/catalog_content/{server_id}/{storage_id}/` | `page`, `per_page`, `date_filter`, `date_from`, `date_to`, `search`, `tags`, `public`, `sort`, `sort_direction` | — | `files[]`, `pagination.page` | Каталог | ✅ |
+| 22 | GET | `/grants/` | `server_id`, `storage_id` | — | `[Grant]` | Доступ к хранилищу; «смотреть как» | ✅ |
+| 23 | GET | `/grants/received/` | — | — | `[Grant]` | «Доступно мне»; выбор узла (Лица, Альбомы) | ✅ |
+| 24 | POST | `/grants/` | — | `{ server_id, storage_id, username, level }` | `Grant` | Доступ к хранилищу | ✅ |
+| 25 | PATCH | `/grants/{id}/` | — | `{ level }` | `Grant` | Доступ к хранилищу | ✅ |
+| 26 | DELETE | `/grants/{id}/` | — | — | — | Отозвать / отказаться | ✅ |
+| 27 | GET | `/aliases/` | `server_id` | — | `[Alias]` | Переименование, «Мои переименования» | ✅ |
+| 28 | PUT | `/aliases/` | — | `{ server_id, canonical, alias }` | `Alias` | «Переименовать для себя» | ✅ |
+| 29 | DELETE | `/aliases/{id}/` | — | — | — | Сброс переименования | ✅ |
+| 30 | POST | `/catalog/tags/{server_id}/rename/` | — | `{ old, new }` | `renamed` | «Переименовать везде» | ✅ |
+| 31 | GET | `/albums/{id}/` | — | — | `Album` | Альбом (в т.ч. альбом гостя) | ✅ |
+| 32 | GET | `/albums/` | `server_id`, `shared=1` | — | `[Album]` | Альбомы / «Альбомы пользователей» | ✅ |
+| 33 | GET | `/me/` | — | — | `{ id, username, public_id }` | (функция есть, экраном пока не используется) | ✅ |
+
+`view_as={user_id}` (владелец, только GET) добавляется к №13, №20, №21 при выборе
+«Смотреть как» (`?as=` в адресе страницы). Подробности — `contracts/shared-users.md`.
+
+### Совместный доступ (shared-users): коды ошибок
+
+Фронт показывает понятные сообщения по `error_code` (`src/utils/sharing.ts`):
+`alias_conflict` (409), `alias_equals_canonical`, `owner_renames_base`, `invalid_name`,
+`not_author` (403, переименование «везде» чужого тега), `user_not_found`, `self_grant`,
+`grant_exists`, `invalid_level`, `not_allowed`, `file_not_accessible`.
 
 ---
 

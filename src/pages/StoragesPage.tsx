@@ -25,13 +25,17 @@ import {
 import AddIcon from '@mui/icons-material/Add';
 import EditIcon from '@mui/icons-material/Edit';
 import DeleteIcon from '@mui/icons-material/Delete';
+import GroupIcon from '@mui/icons-material/Group';
+import LogoutIcon from '@mui/icons-material/Logout';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import {
   createServer,
   createStorage,
+  deleteGrant,
   deleteServer,
   deleteStorage,
+  fetchReceivedGrants,
   fetchServers,
   fetchStorages,
   queryKeys,
@@ -39,8 +43,10 @@ import {
   updateStorage,
 } from '../api';
 import { errorMessageFromResponse } from '../api/client';
-import type { Server, Storage } from '../types/models';
+import type { Grant, Server, Storage } from '../types/models';
 import ConfirmDialog from '../components/ConfirmDialog';
+import GrantsDialog from '../components/GrantsDialog';
+import { LEVEL_LABELS, sharingErrorMessage } from '../utils/sharing';
 import { useToast } from '../components/ToastContext';
 
 interface ServerForm {
@@ -60,11 +66,12 @@ interface StorageForm {
 }
 
 interface ConfirmState {
-  kind: 'server' | 'storage';
+  kind: 'server' | 'storage' | 'grant';
   title: string;
   message: string;
   server?: Server;
   storage?: Storage;
+  grant?: Grant;
 }
 
 const emptyServerForm: ServerForm = { open: false, id: null, name: '', url: '' };
@@ -78,6 +85,7 @@ export default function StoragesPage() {
   const [serverForm, setServerForm] = useState<ServerForm>(emptyServerForm);
   const [storageForm, setStorageForm] = useState<StorageForm>(emptyStorageForm);
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
+  const [grantsTarget, setGrantsTarget] = useState<Storage | null>(null);
 
   const serversQuery = useQuery({ queryKey: queryKeys.servers, queryFn: fetchServers });
   const storagesQuery = useQuery({
@@ -86,7 +94,13 @@ export default function StoragesPage() {
     enabled: Boolean(selectedServer),
   });
 
+  const receivedQuery = useQuery({
+    queryKey: queryKeys.receivedGrants,
+    queryFn: fetchReceivedGrants,
+  });
+
   const servers = serversQuery.data ?? [];
+  const received = receivedQuery.data ?? [];
   const storages = storagesQuery.data ?? [];
 
   const handleError = (error: unknown, fallback: string) => {
@@ -146,8 +160,18 @@ export default function StoragesPage() {
 
   const confirmDelete = async () => {
     if (!confirm) return;
-    const { kind, server, storage } = confirm;
+    const { kind, server, storage, grant } = confirm;
     setConfirm(null);
+    if (kind === 'grant' && grant) {
+      try {
+        await deleteGrant(grant.id);
+        queryClient.invalidateQueries({ queryKey: ['grants'] });
+        refreshAfterStorageChange();
+      } catch (error) {
+        showToast(sharingErrorMessage(error, 'Ошибка'), 'error');
+      }
+      return;
+    }
     try {
       if (kind === 'server' && server) {
         await deleteServer(server.id);
@@ -177,6 +201,15 @@ export default function StoragesPage() {
       title: 'Удалить хранилище',
       message: `Удалить хранилище «${storage.name}»?`,
       storage,
+    });
+  };
+
+  const handleLeaveGrant = (grant: Grant) => {
+    setConfirm({
+      kind: 'grant',
+      title: 'Отказаться от доступа',
+      message: `Отказаться от доступа к «${grant.storage_name ?? grant.storage_id}» (${grant.owner.username})?`,
+      grant,
     });
   };
 
@@ -269,6 +302,9 @@ export default function StoragesPage() {
                     key={storage.id}
                     secondaryAction={
                       <Box>
+                        <IconButton size="small" onClick={() => setGrantsTarget(storage)} aria-label="Доступ">
+                          <GroupIcon fontSize="small" />
+                        </IconButton>
                         <IconButton size="small" onClick={() => openEditStorage(storage)} aria-label="Изменить хранилище">
                           <EditIcon fontSize="small" />
                         </IconButton>
@@ -289,6 +325,50 @@ export default function StoragesPage() {
           </CardContent>
         </Card>
       </Stack>
+
+      {/* Доступно мне (shared-users §6) */}
+      {received.length > 0 && (
+        <Card sx={{ mt: 2 }}>
+          <CardContent>
+            <Typography variant="h6" sx={{ mb: 1 }}>
+              Доступно мне
+            </Typography>
+            <List dense>
+              {received.map((grant) => (
+                <ListItem
+                  key={grant.id}
+                  secondaryAction={
+                    <IconButton
+                      size="small"
+                      onClick={() => handleLeaveGrant(grant)}
+                      aria-label="Отказаться от доступа"
+                      title="Отказаться от доступа"
+                    >
+                      <LogoutIcon fontSize="small" />
+                    </IconButton>
+                  }
+                >
+                  <ListItemText
+                    primary={grant.storage_name ?? grant.storage_id}
+                    secondary={`от ${grant.owner.username} · ${grant.server_name} · ${
+                      LEVEL_LABELS[grant.level]
+                    }`}
+                  />
+                </ListItem>
+              ))}
+            </List>
+          </CardContent>
+        </Card>
+      )}
+
+      {grantsTarget && selectedServer && (
+        <GrantsDialog
+          serverId={selectedServer.id}
+          storageId={grantsTarget.id}
+          storageName={grantsTarget.name}
+          onClose={() => setGrantsTarget(null)}
+        />
+      )}
 
       {/* Форма сервера */}
       <Dialog open={serverForm.open} onClose={() => setServerForm(emptyServerForm)} maxWidth="xs" fullWidth>
@@ -371,6 +451,7 @@ export default function StoragesPage() {
         open={Boolean(confirm)}
         title={confirm?.title ?? ''}
         message={confirm?.message ?? ''}
+        confirmLabel={confirm?.kind === 'grant' ? 'Отказаться' : undefined}
         onConfirm={confirmDelete}
         onCancel={() => setConfirm(null)}
       />

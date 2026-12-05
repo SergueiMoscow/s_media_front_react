@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   Alert,
   Box,
+  Button,
   Card,
   CardActionArea,
   CardActions,
@@ -30,7 +31,6 @@ import {
   assignCluster,
   fetchClusters,
   fetchPeople,
-  fetchServers,
   promoteCluster,
   queryKeys,
   setClusterIgnored,
@@ -47,6 +47,9 @@ import EmptyState from '../components/EmptyState';
 import PaginationBar from '../components/PaginationBar';
 import { useToast } from '../components/ToastContext';
 import { analyzerErrorMessage } from '../utils/analyzer';
+import { serverLabel, useAccessibleServers } from '../hooks/useAccessibleServers';
+import RenameNameDialog from '../components/RenameNameDialog';
+import AliasesDialog from '../components/AliasesDialog';
 
 const LIMIT = 24;
 
@@ -70,14 +73,19 @@ export default function FacesPage() {
   const [personFacesTarget, setPersonFacesTarget] = useState<PersonSummary | null>(null);
   const [candidatesTarget, setCandidatesTarget] = useState<CandidatesTarget | null>(null);
   const [assignLoading, setAssignLoading] = useState(false);
+  const [renameTarget, setRenameTarget] = useState<string | null>(null);
+  const [aliasesOpen, setAliasesOpen] = useState(false);
 
-  const serversQuery = useQuery({ queryKey: queryKeys.servers, queryFn: fetchServers });
+  // Свои узлы и узлы из полученных доступов (shared-users §6).
+  const serversQuery = useAccessibleServers();
 
-  const analyzerServers = (serversQuery.data ?? []).filter((s) => Boolean(s.analyzer_url));
+  const analyzerServers = serversQuery.servers.filter((s) => s.hasAnalyzer);
   // Эффективный выбранный сервер: если выбранного нет в списке — берём первый.
-  const serverId = analyzerServers.some((s) => s.id === selectedServerId)
-    ? selectedServerId
-    : analyzerServers[0]?.id ?? '';
+  const selectedServer =
+    analyzerServers.find((s) => s.id === selectedServerId) ?? analyzerServers[0];
+  const serverId = selectedServer?.id ?? '';
+  const isOwner = selectedServer?.access === 'owner';
+  const canEdit = selectedServer?.access !== 'view';
 
   const peopleParams = { limit: LIMIT, offset: (page - 1) * LIMIT };
   const peopleQuery = useQuery({
@@ -161,12 +169,9 @@ export default function FacesPage() {
   }
 
   if (serversQuery.isError) {
-    const data = axios.isAxiosError(serversQuery.error)
-      ? serversQuery.error.response?.data
-      : undefined;
     return (
       <Box sx={{ p: 3 }}>
-        <Alert severity="error">{errorMessageFromResponse(data)}</Alert>
+        <Alert severity="error">Не удалось загрузить список серверов</Alert>
       </Box>
     );
   }
@@ -206,7 +211,7 @@ export default function FacesPage() {
           >
             {analyzerServers.map((server) => (
               <MenuItem key={server.id} value={server.id}>
-                {server.name}
+                {serverLabel(server)}
               </MenuItem>
             ))}
           </Select>
@@ -242,6 +247,12 @@ export default function FacesPage() {
             slotProps={{ htmlInput: { min: 1, step: 1 } }}
             sx={{ width: 140 }}
           />
+        )}
+
+        {!isOwner && (
+          <Button size="small" onClick={() => setAliasesOpen(true)}>
+            Мои переименования
+          </Button>
         )}
       </Stack>
 
@@ -292,6 +303,13 @@ export default function FacesPage() {
                     </CardContent>
                   </CardActionArea>
                   <CardActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
+                    {!isOwner && person.names[0] && (
+                      <Tooltip title="Переименовать для себя">
+                        <IconButton size="small" onClick={() => setRenameTarget(person.names[0])}>
+                          <EditIcon fontSize="small" />
+                        </IconButton>
+                      </Tooltip>
+                    )}
                     <Tooltip title="Похожие">
                       <IconButton
                         size="small"
@@ -369,11 +387,13 @@ export default function FacesPage() {
                   </CardContent>
                 </CardActionArea>
                 <CardActions sx={{ flexWrap: 'wrap', gap: 0.5 }}>
-                  <Tooltip title="Назвать">
-                    <IconButton size="small" onClick={() => setNameTarget(cluster)}>
-                      <EditIcon fontSize="small" />
-                    </IconButton>
-                  </Tooltip>
+                  {canEdit && (
+                    <Tooltip title="Назвать">
+                      <IconButton size="small" onClick={() => setNameTarget(cluster)}>
+                        <EditIcon fontSize="small" />
+                      </IconButton>
+                    </Tooltip>
+                  )}
                   {cluster.person_id && (
                     <Tooltip title="Похожие">
                       <IconButton
@@ -389,16 +409,19 @@ export default function FacesPage() {
                       </IconButton>
                     </Tooltip>
                   )}
-                  <Tooltip title={cluster.ignored ? 'Вернуть' : 'Игнорировать'}>
-                    <IconButton size="small" onClick={() => handleToggleIgnore(cluster)}>
-                      {cluster.ignored ? (
-                        <UndoIcon fontSize="small" />
-                      ) : (
-                        <BlockIcon fontSize="small" />
-                      )}
-                    </IconButton>
-                  </Tooltip>
-                  {cluster.person_name &&
+                  {canEdit && (
+                    <Tooltip title={cluster.ignored ? 'Вернуть' : 'Игнорировать'}>
+                      <IconButton size="small" onClick={() => handleToggleIgnore(cluster)}>
+                        {cluster.ignored ? (
+                          <UndoIcon fontSize="small" />
+                        ) : (
+                          <BlockIcon fontSize="small" />
+                        )}
+                      </IconButton>
+                    </Tooltip>
+                  )}
+                  {canEdit &&
+                    cluster.person_name &&
                     cluster.catalog_files_count < cluster.total_files_count && (
                       <Tooltip title="Добавить все в каталог">
                         <IconButton size="small" onClick={() => handlePromoteCluster(cluster)}>
@@ -406,7 +429,7 @@ export default function FacesPage() {
                         </IconButton>
                       </Tooltip>
                     )}
-                  {cluster.catalog_files_count > 0 && (
+                  {isOwner && cluster.catalog_files_count > 0 && (
                     <Tooltip title="Убрать из каталога">
                       <IconButton size="small" onClick={() => handleUnpromoteCluster(cluster)}>
                         <PlaylistRemoveIcon fontSize="small" />
@@ -433,6 +456,25 @@ export default function FacesPage() {
           loading={assignLoading}
           onSubmit={handleAssign}
           onClose={() => setNameTarget(null)}
+        />
+      )}
+
+      {renameTarget !== null && (
+        <RenameNameDialog
+          serverId={serverId}
+          name={renameTarget}
+          kind="person"
+          isOwner={isOwner}
+          onClose={() => setRenameTarget(null)}
+          onDone={invalidateList}
+        />
+      )}
+
+      {aliasesOpen && (
+        <AliasesDialog
+          serverId={serverId}
+          onClose={() => setAliasesOpen(false)}
+          onChanged={invalidateList}
         />
       )}
 

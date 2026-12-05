@@ -17,12 +17,17 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { addAlbumItems, createAlbum, fetchAlbums, fetchCatalogContent, fetchTags, queryKeys } from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import { isImageType } from '../utils/media';
-import { defaultCatalogRequest, type FileObject, type RequestParams } from '../types/models';
+import {
+  canAnnotate,
+  defaultCatalogRequest,
+  type FileObject,
+  type RequestParams,
+} from '../types/models';
 import { useSelection } from '../hooks/useSelection';
 import FileCard from '../components/FileCard';
 import FilterPanel from '../components/FilterPanel';
@@ -30,6 +35,10 @@ import PaginationBar from '../components/PaginationBar';
 import Lightbox from '../components/Lightbox';
 import EmptyState from '../components/EmptyState';
 import { useToast } from '../components/ToastContext';
+import TagsDialog from '../components/TagsDialog';
+import ViewAsSelect from '../components/ViewAsSelect';
+import { useStorageAccess } from '../hooks/useStorageAccess';
+import { LEVEL_LABELS, parseViewAs, sharingErrorMessage } from '../utils/sharing';
 
 interface AlbumPickerState {
   open: boolean;
@@ -49,6 +58,12 @@ export default function CatalogContentPage() {
   const { server_id: serverId = '', storage_id: storageId = '' } = useParams();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const storageAccess = useStorageAccess(serverId, storageId);
+  const viewAs = storageAccess.isOwner ? parseViewAs(searchParams.get('as')) : null;
+  const readOnly = viewAs !== null;
+  const editable = !readOnly && canAnnotate(storageAccess.access);
+  const [tagsOpen, setTagsOpen] = useState(false);
 
   const [filter, setFilter] = useState<RequestParams>(() => defaultCatalogRequest());
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -58,14 +73,14 @@ export default function CatalogContentPage() {
   const [selectingAll, setSelectingAll] = useState(false);
 
   const catalogQuery = useQuery({
-    queryKey: queryKeys.catalogContent(serverId, storageId, filter),
-    queryFn: () => fetchCatalogContent(serverId, storageId, filter),
+    queryKey: queryKeys.catalogContent(serverId, storageId, filter, viewAs),
+    queryFn: () => fetchCatalogContent(serverId, storageId, filter, viewAs),
     enabled: Boolean(serverId && storageId),
   });
 
   const tagsQuery = useQuery({
-    queryKey: queryKeys.tags(serverId),
-    queryFn: () => fetchTags(serverId),
+    queryKey: queryKeys.tags(serverId, viewAs),
+    queryFn: () => fetchTags(serverId, viewAs),
     enabled: Boolean(serverId),
   });
 
@@ -99,8 +114,13 @@ export default function CatalogContentPage() {
   };
 
   const invalidateContent = () => {
-    queryClient.invalidateQueries({ queryKey: queryKeys.catalogContent(serverId, storageId, filter) });
-    queryClient.invalidateQueries({ queryKey: queryKeys.tags(serverId) });
+    queryClient.invalidateQueries({ queryKey: ['catalogContent', serverId, storageId] });
+    queryClient.invalidateQueries({ queryKey: ['tags', serverId] });
+  };
+
+  const changeViewAs = (userId: number | null) => {
+    selection.clear();
+    setSearchParams(userId ? { as: String(userId) } : {});
   };
 
   const toggleSelect = (file: FileObject) => {
@@ -118,7 +138,7 @@ export default function CatalogContentPage() {
           ...filter,
           page: p,
           per_page: SELECT_ALL_PER_PAGE,
-        });
+        }, viewAs);
         for (const file of res.files) {
           if (file.id) collected.push({ id: file.id, type: file.type });
         }
@@ -147,10 +167,14 @@ export default function CatalogContentPage() {
       selection.clear();
       queryClient.invalidateQueries({ queryKey: queryKeys.albums() });
       queryClient.invalidateQueries({ queryKey: queryKeys.albums(serverId) });
-      showToast(`Добавлено ${result.added.length}, пропущено ${result.skipped.length}`, 'success');
+      const rejected = result.rejected?.length ?? 0;
+      showToast(
+        `Добавлено ${result.added.length}, пропущено ${result.skipped.length}` +
+          (rejected ? `, недоступно автору альбома ${rejected}` : ''),
+        rejected ? 'warning' : 'success',
+      );
     } catch (error) {
-      const data = axios.isAxiosError(error) ? error.response?.data : undefined;
-      showToast(errorMessageFromResponse(data) || 'Ошибка добавления в альбом', 'error');
+      showToast(sharingErrorMessage(error, 'Ошибка добавления в альбом'), 'error');
     } finally {
       setAdding(false);
     }
@@ -168,7 +192,23 @@ export default function CatalogContentPage() {
     <Box sx={{ p: 3 }}>
       <FilterPanel filter={filter} allTags={tagsQuery.data ?? []} onChange={handleFilterChange} />
 
-      {catalogQuery.isSuccess && (
+      <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+        {storageAccess.ownerUsername && (
+          <Typography variant="body2" color="text.secondary">
+            Хранилище от {storageAccess.ownerUsername} · {LEVEL_LABELS[storageAccess.access]}
+          </Typography>
+        )}
+        {storageAccess.isOwner && (
+          <ViewAsSelect viewers={storageAccess.viewers} value={viewAs} onChange={changeViewAs} />
+        )}
+        {editable && (
+          <Button size="small" onClick={() => setTagsOpen(true)}>
+            Теги
+          </Button>
+        )}
+      </Box>
+
+      {catalogQuery.isSuccess && editable && (
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
           <Button size="small" onClick={selectAll} disabled={selectingAll || total === 0}>
             {selectingAll ? 'Загрузка…' : `Выбрать все (${total})`}
@@ -225,7 +265,9 @@ export default function CatalogContentPage() {
                   onTagClick={handleTagClick}
                   onImageClick={openLightbox}
                   onChanged={invalidateContent}
-                  selectable
+                  access={storageAccess.access}
+                  readOnly={readOnly}
+                  selectable={editable}
                   selected={Boolean(file.id && selection.has(file.id))}
                   onSelectChange={() => toggleSelect(file)}
                 />
@@ -252,6 +294,16 @@ export default function CatalogContentPage() {
           folderPath=""
           onClose={() => setLightboxIndex(null)}
           onIndexChange={setLightboxIndex}
+        />
+      )}
+
+      {tagsOpen && (
+        <TagsDialog
+          serverId={serverId}
+          tags={tagsQuery.data ?? []}
+          isOwner={storageAccess.isOwner}
+          onClose={() => setTagsOpen(false)}
+          onChanged={invalidateContent}
         />
       )}
 

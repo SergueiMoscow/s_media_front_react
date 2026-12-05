@@ -5,6 +5,9 @@ import type {
   CatalogObject,
   FileObject,
   Folder,
+  Grant,
+  Me,
+  NameAlias,
   PaginationInfo,
   RequestParams,
   Server,
@@ -125,10 +128,11 @@ export async function fetchFolderContent(
   storage: string,
   folderPath: string,
   page: number,
+  viewAs?: number | null,
 ): Promise<FolderContentResponse> {
   const response = await apiClient.get<FolderContentResponse>(
     `/storage/${server}/${storage}/`,
-    { params: { folder: folderPath, page } },
+    { params: { folder: folderPath, page, ...viewAsParam(viewAs) } },
   );
   return response.data;
 }
@@ -158,18 +162,107 @@ export async function fetchCatalogContent(
   serverId: string,
   storageId: string,
   params: RequestParams,
+  viewAs?: number | null,
 ): Promise<CatalogContentResponse> {
   const prepared = prepareRequestParams(params);
   const response = await apiClient.get<CatalogContentResponse>(
     `/catalog_content/${serverId}/${storageId}/`,
-    { params: prepared },
+    { params: { ...prepared, ...viewAsParam(viewAs) } },
   );
   return response.data;
 }
 
-export async function fetchTags(serverId: string): Promise<string[]> {
-  const response = await apiClient.get<{ results: string[] }>(`/catalog/tags/${serverId}/`);
+export async function fetchTags(serverId: string, viewAs?: number | null): Promise<string[]> {
+  const response = await apiClient.get<{ results: string[] }>(`/catalog/tags/${serverId}/`, {
+    params: viewAsParam(viewAs),
+  });
   return response.data.results ?? [];
+}
+
+/**
+ * Переименовать общий тег «везде» (владелец узла или единственный автор тега).
+ * Чужой тег → 403 `not_author`. Имена — в отображении текущего пользователя.
+ */
+export async function renameTag(
+  serverId: string,
+  data: { old: string; new: string },
+): Promise<{ renamed: number }> {
+  const response = await apiClient.post<{ renamed: number }>(
+    `/catalog/tags/${serverId}/rename/`,
+    data,
+  );
+  return response.data;
+}
+
+// ---------------------------------------------------------------------------
+// Совместный доступ (contracts/shared-users.md §3.3)
+// ---------------------------------------------------------------------------
+
+/** `view_as` — владелец смотрит «как пользователь X» (только чтение). */
+function viewAsParam(viewAs?: number | null): { view_as?: number } {
+  return viewAs ? { view_as: viewAs } : {};
+}
+
+function normalizeGrant(grant: Grant): Grant {
+  return { ...grant, server_id: String(grant.server_id) };
+}
+
+export async function fetchMe(): Promise<Me> {
+  const response = await apiClient.get<Me>('/me/');
+  return response.data;
+}
+
+export async function fetchGrants(
+  params: { server_id?: string; storage_id?: string } = {},
+): Promise<Grant[]> {
+  const response = await apiClient.get<Grant[]>('/grants/', { params });
+  return (response.data ?? []).map(normalizeGrant);
+}
+
+export async function fetchReceivedGrants(): Promise<Grant[]> {
+  const response = await apiClient.get<Grant[]>('/grants/received/');
+  return (response.data ?? []).map(normalizeGrant);
+}
+
+export async function createGrant(data: {
+  server_id: string;
+  storage_id: string;
+  username: string;
+  level: Grant['level'];
+}): Promise<Grant> {
+  const response = await apiClient.post<Grant>('/grants/', data);
+  return normalizeGrant(response.data);
+}
+
+export async function updateGrant(id: number, level: Grant['level']): Promise<Grant> {
+  const response = await apiClient.patch<Grant>(`/grants/${id}/`, { level });
+  return normalizeGrant(response.data);
+}
+
+/** Отозвать (владелец) или отказаться от доступа (получатель). */
+export async function deleteGrant(id: number): Promise<void> {
+  await apiClient.delete(`/grants/${id}/`);
+}
+
+export async function fetchAliases(serverId: string): Promise<NameAlias[]> {
+  const response = await apiClient.get<NameAlias[]>('/aliases/', {
+    params: { server_id: serverId },
+  });
+  return (response.data ?? []).map((a) => ({ ...a, server_id: String(a.server_id) }));
+}
+
+/** «Переименовать для себя». 409 `alias_conflict` — имя уже занято. */
+export async function putAlias(data: {
+  server_id: string;
+  canonical: string;
+  alias: string;
+}): Promise<NameAlias> {
+  const response = await apiClient.put<NameAlias>('/aliases/', data);
+  return { ...response.data, server_id: String(response.data.server_id) };
+}
+
+export async function deleteAlias(id: number): Promise<void> {
+  await apiClient.delete(`/aliases/${id}/`);
 }
 
 // ---------------------------------------------------------------------------
@@ -385,14 +478,23 @@ export async function unpromoteFace(serverId: string, faceId: number): Promise<v
 export interface BatchAddResult {
   added: AlbumItem[];
   skipped: string[];
+  rejected?: string[]; // файлы из недоступных автору альбома хранилищ (shared-users §3.7)
 }
 
-export async function fetchAlbums(serverId?: string): Promise<Album[]> {
-  const response = await apiClient.get<Album[]>('/albums/', {
-    params: serverId ? { server_id: serverId } : undefined,
-  });
+/** `shared` — альбомы других пользователей на моих узлах (только чтение). */
+export async function fetchAlbums(serverId?: string, shared = false): Promise<Album[]> {
+  const params: Record<string, string> = {};
+  if (serverId) params.server_id = serverId;
+  if (shared) params.shared = '1';
+  const response = await apiClient.get<Album[]>('/albums/', { params });
   // API отдаёт server_id числом, а тип Album.server_id объявлен строкой — приводим.
   return (response.data ?? []).map((a) => ({ ...a, server_id: String(a.server_id) }));
+}
+
+/** Один альбом: мой или альбом гостя на моём узле (`is_mine: false`). */
+export async function fetchAlbum(id: string): Promise<Album> {
+  const response = await apiClient.get<Album>(`/albums/${id}/`);
+  return { ...response.data, server_id: String(response.data.server_id) };
 }
 
 export async function createAlbum(data: { server_id: string; name: string }): Promise<Album> {
@@ -483,13 +585,27 @@ export const queryKeys = {
   storages: (serverId?: string) => ['storages', serverId ?? 'all'] as const,
   main: ['main'] as const,
   serversContent: ['serversContent'] as const,
-  folderContent: (server: string, storage: string, folderPath: string, page: number) =>
-    ['folderContent', server, storage, folderPath, page] as const,
+  folderContent: (
+    server: string,
+    storage: string,
+    folderPath: string,
+    page: number,
+    viewAs?: number | null,
+  ) => ['folderContent', server, storage, folderPath, page, viewAs ?? null] as const,
   folderCollage: (server: string, storage: string, folder: string) =>
     ['folderCollage', server, storage, folder] as const,
-  catalogContent: (serverId: string, storageId: string, params: RequestParams) =>
-    ['catalogContent', serverId, storageId, params] as const,
-  tags: (serverId: string) => ['tags', serverId] as const,
+  catalogContent: (
+    serverId: string,
+    storageId: string,
+    params: RequestParams,
+    viewAs?: number | null,
+  ) => ['catalogContent', serverId, storageId, params, viewAs ?? null] as const,
+  tags: (serverId: string, viewAs?: number | null) => ['tags', serverId, viewAs ?? null] as const,
+  me: ['me'] as const,
+  grants: (params: { server_id?: string; storage_id?: string } = {}) =>
+    ['grants', params] as const,
+  receivedGrants: ['grants', 'received'] as const,
+  aliases: (serverId: string) => ['aliases', serverId] as const,
   analyzerStats: (serverId: string) => ['analyzerStats', serverId] as const,
   analyzerQueue: (serverId: string, params: AnalyzerQueueParams) =>
     ['analyzerQueue', serverId, params] as const,
@@ -509,7 +625,9 @@ export const queryKeys = {
     ['clusterFaces', serverId, clusterId, params] as const,
   candidates: (serverId: string, personId: string, params: CandidatesParams) =>
     ['candidates', serverId, personId, params] as const,
-  albums: (serverId?: string) => ['albums', serverId ?? 'all'] as const,
+  albums: (serverId?: string, shared = false) =>
+    ['albums', serverId ?? 'all', shared ? 'shared' : 'mine'] as const,
+  album: (albumId: string) => ['albums', 'detail', albumId] as const,
   albumItems: (albumId: string) => ['albumItems', albumId] as const,
   shareLinks: (albumId: string) => ['shareLinks', albumId] as const,
   publicAlbum: (token: string) => ['publicAlbum', token] as const,

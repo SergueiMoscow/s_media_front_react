@@ -16,7 +16,7 @@ import { saveFileInfo, type FileInfoPayload } from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import { fileDate, formatSize } from '../utils/format';
 import { fileUrl, isImageType, isVideoType, previewUrl } from '../utils/media';
-import type { FileObject } from '../types/models';
+import { canAnnotate, isOwnerAccess, type AccessLevel, type FileObject } from '../types/models';
 import EditableNote from './EditableNote';
 import TagMultiselect from './TagMultiselect';
 import { useToast } from './ToastContext';
@@ -33,6 +33,10 @@ interface FileCardProps {
   selectable?: boolean;
   selected?: boolean;
   onSelectChange?: (selected: boolean) => void;
+  /** Уровень доступа к хранилищу (нет — владелец). */
+  access?: AccessLevel | null;
+  /** «Смотреть как» — всё только для чтения. */
+  readOnly?: boolean;
 }
 
 export default function FileCard({
@@ -47,7 +51,11 @@ export default function FileCard({
   selectable = false,
   selected = false,
   onSelectChange,
+  access,
+  readOnly = false,
 }: FileCardProps) {
+  const editable = !readOnly && canAnnotate(access);
+  const owner = !readOnly && isOwnerAccess(access);
   const { showToast } = useToast();
   const [saving, setSaving] = useState(false);
 
@@ -148,6 +156,8 @@ export default function FileCard({
           value={file.note ?? ''}
           placeholder="Заметки"
           onSave={(note) => save({ note })}
+          readOnly={!editable}
+          personal={Boolean(file.note_is_personal)}
         />
 
         {file.name && (
@@ -162,8 +172,10 @@ export default function FileCard({
           onChange={(newTags) => save({ tags: newTags })}
           onTagClick={onTagClick}
           placeholder="Теги"
+          readOnly={!editable}
         />
 
+        {owner && (
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <FormControlLabel
             control={
@@ -188,6 +200,7 @@ export default function FileCard({
             </Tooltip>
           )}
         </Box>
+        )}
 
         <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'text.secondary' }}>
           <span>

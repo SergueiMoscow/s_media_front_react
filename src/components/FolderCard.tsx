@@ -1,9 +1,10 @@
-import { Box, Card, CardActionArea, CardContent, CircularProgress, Typography } from '@mui/material';
+import { Box, Card, CardActionArea, CardContent, Chip, CircularProgress, Typography } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchFolderCollage, queryKeys } from '../api';
 import { foldersImageUrl } from '../utils/media';
 import type { Folder } from '../types/models';
+import { LEVEL_LABELS } from '../utils/sharing';
 
 interface FolderCardProps {
   folder: Folder;
@@ -14,6 +15,7 @@ interface FolderCardProps {
 
 export default function FolderCard({ folder, server, storage, parentPath = '' }: FolderCardProps) {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   const resolvedServer = folder.server_id ?? server;
   const resolvedStorage = folder.storage_id ?? storage;
@@ -36,7 +38,10 @@ export default function FolderCard({ folder, server, storage, parentPath = '' }:
 
   const handleClick = () => {
     const base = `/folder_content/${resolvedServer}/${resolvedStorage}`;
-    navigate(folderPath ? `${base}/${folderPath}` : base);
+    // Внутри хранилища сохраняем «смотреть как» (?as=).
+    const viewAs = server ? searchParams.get('as') : null;
+    const query = viewAs ? `?as=${viewAs}` : '';
+    navigate(folderPath ? `${base}/${folderPath}${query}` : `${base}${query}`);
   };
 
   return (
@@ -52,6 +57,17 @@ export default function FolderCard({ folder, server, storage, parentPath = '' }:
               {folder.storage_name}
               {folder.server_name ? ` (${folder.server_name})` : ''}
             </Typography>
+          )}
+
+          {folder.owner_username && folder.access && (
+            <Box>
+              <Chip
+                size="small"
+                variant="outlined"
+                color="secondary"
+                label={`от ${folder.owner_username} · ${LEVEL_LABELS[folder.access]}`}
+              />
+            </Box>
           )}
 
           <Box sx={{ my: 1 }}>

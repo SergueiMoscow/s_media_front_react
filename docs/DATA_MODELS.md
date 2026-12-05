@@ -241,3 +241,30 @@ export function defaultCatalogRequest(): RequestPrams {
 - **Токены** (`POST /api/token/`, `/api/token/refresh/`): `{ access, refresh }`.
 - **Создание хранилища** (`POST /storages/`): `{ new_storage_id: UUID }` (фронт не
   читает).
+
+## 13. Совместный доступ (shared-users)
+
+Источник — `contracts/shared-users.md`. Типы — `src/types/models.ts`, `src/types/albums.ts`.
+
+- **Storage / Folder** (списки `/storages/`, `/servers_content/`): `access` —
+  `owner` / `annotate` / `view`; `owner_username` — у чужих хранилищ (у своих `null`).
+  Нет поля — считаем `owner` (старый API).
+- **FileObject**: `note_is_personal` — описание личное (видят только я); на карточке
+  метка «личное».
+- **Grant**: `{ id, server_id, server_name, server_has_analyzer, storage_id,
+  storage_name, owner{id,username}, grantee{id,username}, level: view|annotate,
+  created_at }`. `server_id` приводится к строке.
+- **NameAlias**: `{ id, server_id, canonical, alias }` — моё имя для общего тега/человека
+  в пространстве владельца узла.
+- **Me**: `{ id, username, public_id }`.
+- **Album**: `owner_username`, `is_mine` (`false` — альбом гостя на моём узле, только
+  чтение).
+- **BatchAddResult**: `rejected[]` — файлы из хранилищ, недоступных автору альбома.
+
+Права в UI:
+| Уровень | Теги/описания/лица/альбомы | `is_public`, «убрать из каталога», снять из каталога лица | Доступ к хранилищу, «смотреть как» |
+| --- | --- | --- | --- |
+| `owner` | да | да | да |
+| `annotate` | да | нет | нет |
+| `view` | нет | нет | нет |
+

@@ -23,7 +23,7 @@ import PlayCircleOutlinedIcon from '@mui/icons-material/PlayCircleOutlined';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router-dom';
 import axios from 'axios';
-import { deleteAlbumItem, fetchAlbumItems, fetchAlbums, queryKeys, updateAlbum } from '../api';
+import { deleteAlbumItem, fetchAlbum, fetchAlbumItems, queryKeys, updateAlbum } from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import type { AlbumItem } from '../types/albums';
 import { useAlbumFilter } from '../hooks/useAlbumFilter';
@@ -55,8 +55,14 @@ export default function AlbumDetailPage() {
   const [addFilesOpen, setAddFilesOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
 
-  const albumsQuery = useQuery({ queryKey: queryKeys.albums(), queryFn: () => fetchAlbums() });
-  const album = albumsQuery.data?.find((a) => a.id === albumId);
+  const albumsQuery = useQuery({
+    queryKey: queryKeys.album(albumId),
+    queryFn: () => fetchAlbum(albumId),
+    enabled: Boolean(albumId),
+  });
+  const album = albumsQuery.data;
+  // Альбом гостя на моём узле — только чтение (shared-users §3.7).
+  const canEdit = album?.is_mine !== false;
 
   const itemsQuery = useQuery({
     queryKey: queryKeys.albumItems(albumId),
@@ -101,7 +107,7 @@ export default function AlbumDetailPage() {
     try {
       await updateAlbum(albumId, { name: renameName });
       setRenameOpen(false);
-      queryClient.invalidateQueries({ queryKey: queryKeys.albums() });
+      queryClient.invalidateQueries({ queryKey: ['albums'] });
     } catch (error) {
       handleError(error, 'Ошибка переименования');
     }
@@ -155,7 +161,14 @@ export default function AlbumDetailPage() {
         </IconButton>
         <Typography variant="h5" sx={{ flexGrow: 1, wordBreak: 'break-word', fontSize: { xs: '1.2rem', sm: '1.5rem' } }}>
           {album.name}
+          {!canEdit && album.owner_username && (
+            <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
+              автор: {album.owner_username}
+            </Typography>
+          )}
         </Typography>
+        {canEdit && (
+        <>
         <IconButton onClick={openRename} aria-label="Переименовать">
           <EditIcon />
         </IconButton>
@@ -191,6 +204,8 @@ export default function AlbumDetailPage() {
         >
           <ShareIcon />
         </IconButton>
+        </>
+        )}
       </Stack>
 
       {itemsQuery.isLoading && (
@@ -292,6 +307,7 @@ export default function AlbumDetailPage() {
                       />
                     )}
                   </Box>
+                  {canEdit && (
                   <IconButton
                     size="small"
                     aria-label="Удалить элемент"
@@ -308,6 +324,7 @@ export default function AlbumDetailPage() {
                   >
                     <DeleteIcon fontSize="small" />
                   </IconButton>
+                  )}
                 </Box>
                 <Box sx={{ mt: 0.25, px: 0.25 }}>
                   {item.note && (
@@ -379,10 +396,14 @@ export default function AlbumDetailPage() {
         albumId={albumId}
         serverId={album.server_id}
         onClose={() => setAddFilesOpen(false)}
-        onAdded={(added, skipped) => {
+        onAdded={(added, skipped, rejected) => {
           queryClient.invalidateQueries({ queryKey: queryKeys.albumItems(albumId) });
-          queryClient.invalidateQueries({ queryKey: queryKeys.albums() });
-          showToast(`Добавлено ${added}, пропущено ${skipped}`, 'success');
+          queryClient.invalidateQueries({ queryKey: ['albums'] });
+          showToast(
+            `Добавлено ${added}, пропущено ${skipped}` +
+              (rejected ? `, недоступно автору альбома ${rejected}` : ''),
+            rejected ? 'warning' : 'success',
+          );
         }}
       />
 

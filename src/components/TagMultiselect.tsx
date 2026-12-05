@@ -6,6 +6,7 @@ interface TagMultiselectProps {
   onChange: (tags: string[]) => void;
   onTagClick?: (tag: string) => void;
   placeholder?: string;
+  readOnly?: boolean;
 }
 
 /** Мультиселект тегов: можно выбирать существующие и создавать новые. */
@@ -15,6 +16,7 @@ export default function TagMultiselect({
   onChange,
   onTagClick,
   placeholder = 'Теги',
+  readOnly = false,
 }: TagMultiselectProps) {
   return (
     <Autocomplete
@@ -23,6 +25,7 @@ export default function TagMultiselect({
       size="small"
       options={options}
       value={value}
+      readOnly={readOnly}
       onChange={(_event, newValue) => onChange(newValue)}
       renderValue={(tagValue, getItemProps) =>
         tagValue.map((option, index) => {
@@ -32,7 +35,7 @@ export default function TagMultiselect({
               key={key}
               label={option}
               size="small"
-              onDelete={onDelete}
+              onDelete={readOnly ? undefined : onDelete}
               onClick={
                 onTagClick
                   ? (event) => {
@@ -50,7 +53,7 @@ export default function TagMultiselect({
         <TextField
           {...params}
           variant="standard"
-          placeholder={value.length > 0 ? '' : placeholder}
+          placeholder={value.length > 0 || readOnly ? '' : placeholder}
         />
       )}
       fullWidth

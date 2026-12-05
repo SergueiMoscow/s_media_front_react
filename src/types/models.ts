@@ -17,6 +17,53 @@ export interface Storage {
   path: string;
   server_name?: string;
   server_url?: string;
+  // shared-users: уровень доступа текущего пользователя и владелец (для чужих)
+  access?: AccessLevel;
+  owner_username?: string | null;
+}
+
+/** Уровень доступа к хранилищу (contracts/shared-users.md §3.4). */
+export type AccessLevel = 'owner' | 'annotate' | 'view';
+
+/** Может ли пользователь с этим уровнем менять теги/описания/лица/альбомы. */
+export function canAnnotate(access?: AccessLevel | null): boolean {
+  return access == null || access === 'owner' || access === 'annotate';
+}
+
+/** Владелец ли (поле отсутствует у старого API — считаем владельцем). */
+export function isOwnerAccess(access?: AccessLevel | null): boolean {
+  return access == null || access === 'owner';
+}
+
+export interface UserBrief {
+  id: number;
+  username: string;
+}
+
+export interface Me extends UserBrief {
+  public_id: string;
+}
+
+/** Доступ к хранилищу, выданный владельцем пользователю (§3.3). */
+export interface Grant {
+  id: number;
+  server_id: string;
+  server_name: string;
+  server_has_analyzer?: boolean;
+  storage_id: string;
+  storage_name: string | null;
+  owner: UserBrief;
+  grantee: UserBrief;
+  level: 'view' | 'annotate';
+  created_at: string;
+}
+
+/** Личное переименование тега/имени человека в пространстве владельца узла. */
+export interface NameAlias {
+  id: number;
+  server_id: string;
+  canonical: string;
+  alias: string;
 }
 
 export interface Option {
@@ -56,6 +103,8 @@ export interface Folder {
   server_id?: string;
   server_name?: string;
   server_url?: string;
+  access?: AccessLevel;
+  owner_username?: string | null;
   // вычисляется фронтом
   image_url?: string;
   collage_url?: string;
@@ -73,6 +122,7 @@ export interface FileObject {
   created?: string; // файл из хранилища (см. схему StorageFile сервиса)
   group?: string;
   note?: string | null;
+  note_is_personal?: boolean; // описание — личное (видно только мне), shared-users §4.4
   is_public?: boolean;
   tags?: string[];
   emoji?: EmojiCount[];

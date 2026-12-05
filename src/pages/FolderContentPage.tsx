@@ -27,6 +27,10 @@ import FolderBreadcrumbs from '../components/FolderBreadcrumbs';
 import PaginationBar from '../components/PaginationBar';
 import Lightbox from '../components/Lightbox';
 import EmptyState from '../components/EmptyState';
+import ViewAsSelect from '../components/ViewAsSelect';
+import { useStorageAccess } from '../hooks/useStorageAccess';
+import { canAnnotate } from '../types/models';
+import { LEVEL_LABELS, parseViewAs } from '../utils/sharing';
 import { useToast } from '../components/ToastContext';
 
 const PAGE_SIZE = 20;
@@ -37,7 +41,7 @@ interface SelectedStorageFile {
 
 export default function FolderContentPage() {
   const params = useParams<{ server?: string; storage?: string; '*': string }>();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { showToast } = useToast();
@@ -49,6 +53,10 @@ export default function FolderContentPage() {
   const page = Number(searchParams.get('page') ?? '1');
 
   const isSummary = !server || !storage;
+  const storageAccess = useStorageAccess(server, storage);
+  const viewAs = storageAccess.isOwner ? parseViewAs(searchParams.get('as')) : null;
+  const readOnly = viewAs !== null;
+  const editable = !readOnly && canAnnotate(storageAccess.access);
 
   const selection = useSelection<SelectedStorageFile>();
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
@@ -65,14 +73,14 @@ export default function FolderContentPage() {
   });
 
   const folderContentQuery = useQuery({
-    queryKey: queryKeys.folderContent(server, storage, folderPath, page),
-    queryFn: () => fetchFolderContent(server, storage, folderPath, page),
+    queryKey: queryKeys.folderContent(server, storage, folderPath, page, viewAs),
+    queryFn: () => fetchFolderContent(server, storage, folderPath, page, viewAs),
     enabled: !isSummary,
   });
 
   const tagsQuery = useQuery({
-    queryKey: queryKeys.tags(server),
-    queryFn: () => fetchTags(server),
+    queryKey: queryKeys.tags(server, viewAs),
+    queryFn: () => fetchTags(server, viewAs),
     enabled: !isSummary && Boolean(server),
   });
 
@@ -99,7 +107,14 @@ export default function FolderContentPage() {
 
   const changePage = (newPage: number) => {
     const base = `/folder_content/${server}/${storage}`;
-    navigate(folderPath ? `${base}/${folderPath}?page=${newPage}` : `${base}?page=${newPage}`);
+    const query = viewAs ? `?page=${newPage}&as=${viewAs}` : `?page=${newPage}`;
+    navigate(folderPath ? `${base}/${folderPath}${query}` : `${base}${query}`);
+  };
+
+  const changeViewAs = (userId: number | null) => {
+    const next = new URLSearchParams();
+    if (userId) next.set('as', String(userId));
+    setSearchParams(next);
   };
 
   const selectAll = async () => {
@@ -110,7 +125,7 @@ export default function FolderContentPage() {
       const pages = Math.ceil((folderContentQuery.data?.pagination.items ?? 0) / PAGE_SIZE);
       const collected: SelectedStorageFile[] = [];
       for (let p = 1; p <= pages; p++) {
-        const res = await fetchFolderContent(server, storage, folderPath, p);
+        const res = await fetchFolderContent(server, storage, folderPath, p, viewAs);
         for (const file of res.results.files ?? []) {
           if (file.name) collected.push({ name: file.name });
         }
@@ -153,7 +168,7 @@ export default function FolderContentPage() {
         },
       );
       if (stoppedBy403) {
-        showToast('Нет прав: вы не владелец хранилища', 'error');
+        showToast('Нет прав на разметку этого хранилища', 'error');
         setTagOpen(false);
         setTagInput('');
         return;
@@ -239,15 +254,27 @@ export default function FolderContentPage() {
   return (
     <Box sx={{ p: 3 }}>
       <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
-        <Typography variant="h5">Хранилище: {storageName}</Typography>
+        <Typography variant="h5">
+          Хранилище: {storageName}
+          {storageAccess.ownerUsername && (
+            <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 1 }}>
+              от {storageAccess.ownerUsername} · {LEVEL_LABELS[storageAccess.access]}
+            </Typography>
+          )}
+        </Typography>
         <FolderBreadcrumbs server={server} storage={storage} folderPath={folderPath} />
       </Box>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+        {storageAccess.isOwner && (
+          <ViewAsSelect viewers={storageAccess.viewers} value={viewAs} onChange={changeViewAs} />
+        )}
+        {editable && (
         <Button size="small" onClick={selectAll} disabled={selectingAll || data.results.files_count.direct === 0}>
           {selectingAll ? 'Загрузка…' : `Выбрать все файлы (${data.results.files_count.direct})`}
         </Button>
-        {selection.size > 0 && (
+        )}
+        {editable && selection.size > 0 && (
           <>
             <Typography variant="body2">Выбрано: {selection.size}</Typography>
             <Button
@@ -291,7 +318,9 @@ export default function FolderContentPage() {
               allTags={tagsQuery.data ?? []}
               onImageClick={openLightbox}
               onChanged={invalidateContent}
-              selectable
+              access={storageAccess.access}
+              readOnly={readOnly}
+              selectable={editable}
               selected={Boolean(file.name && selection.has(file.name))}
               onSelectChange={() => file.name && selection.toggle(file.name, { name: file.name })}
             />

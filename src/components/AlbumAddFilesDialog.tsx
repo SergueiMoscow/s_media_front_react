@@ -19,7 +19,7 @@ import { useQuery } from '@tanstack/react-query';
 import axios from 'axios';
 import { addAlbumItems, fetchCatalogContent, fetchStorages, queryKeys } from '../api';
 import { errorMessageFromResponse } from '../api/client';
-import { defaultCatalogRequest, type FileObject } from '../types/models';
+import { canAnnotate, defaultCatalogRequest, type FileObject } from '../types/models';
 import { useSelection } from '../hooks/useSelection';
 import { catalogPreviewUrl, isImageType, isVideoType } from '../utils/media';
 import PaginationBar from './PaginationBar';
@@ -30,7 +30,7 @@ interface AlbumAddFilesDialogProps {
   albumId: string;
   serverId: string;
   onClose: () => void;
-  onAdded: (added: number, skipped: number) => void;
+  onAdded: (added: number, skipped: number, rejected: number) => void;
 }
 
 interface SelectedFile {
@@ -117,7 +117,7 @@ export default function AlbumAddFilesDialog({
     try {
       const items = selection.values.map((f) => ({ catalog_file_id: f.id, type: f.type }));
       const result = await addAlbumItems(albumId, items);
-      onAdded(result.added.length, result.skipped.length);
+      onAdded(result.added.length, result.skipped.length, result.rejected?.length ?? 0);
       onClose();
     } catch (error) {
       const data = axios.isAxiosError(error) ? error.response?.data : undefined;
@@ -143,7 +143,7 @@ export default function AlbumAddFilesDialog({
                 setStorageId(event.target.value);
               }}
             >
-              {(storagesQuery.data ?? []).map((storage) => (
+              {(storagesQuery.data ?? []).filter((s) => canAnnotate(s.access)).map((storage) => (
                 <MenuItem key={storage.id} value={storage.id}>
                   {storage.name}
                 </MenuItem>

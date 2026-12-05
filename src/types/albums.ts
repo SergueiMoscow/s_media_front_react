@@ -8,6 +8,8 @@ export interface Album {
   created_at: string;
   updated_at: string;
   items_count: number;
+  owner_username?: string; // автор альбома (shared-users §3.7)
+  is_mine?: boolean; // false — альбом гостя на моём узле, только чтение
 }
 
 export interface AlbumItem {

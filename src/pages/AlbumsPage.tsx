@@ -18,6 +18,8 @@ import {
   MenuItem,
   Select,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from '@mui/material';
@@ -26,12 +28,13 @@ import DeleteIcon from '@mui/icons-material/Delete';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { createAlbum, deleteAlbum, fetchAlbums, fetchServers, queryKeys } from '../api';
+import { createAlbum, deleteAlbum, fetchAlbums, queryKeys } from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import type { Album } from '../types/albums';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
 import { useToast } from '../components/ToastContext';
+import { serverLabel, useAccessibleServers } from '../hooks/useAccessibleServers';
 
 interface CreateForm {
   open: boolean;
@@ -48,15 +51,24 @@ export default function AlbumsPage() {
 
   const [createForm, setCreateForm] = useState<CreateForm>(emptyCreateForm);
   const [deleteTarget, setDeleteTarget] = useState<Album | null>(null);
+  // «Альбомы пользователей» — альбомы гостей на моих узлах, только чтение (shared-users §3.7).
+  const [tab, setTab] = useState<'mine' | 'shared'>('mine');
+  const shared = tab === 'shared';
 
-  const albumsQuery = useQuery({ queryKey: queryKeys.albums(), queryFn: () => fetchAlbums() });
-  const serversQuery = useQuery({ queryKey: queryKeys.servers, queryFn: fetchServers });
+  const albumsQuery = useQuery({
+    queryKey: queryKeys.albums(undefined, shared),
+    queryFn: () => fetchAlbums(undefined, shared),
+  });
+  const { servers } = useAccessibleServers();
 
   const albums = albumsQuery.data ?? [];
-  const servers = serversQuery.data ?? [];
+  // Создавать альбом можно на своём узле или на чужом с уровнем «разметка».
+  const creatableServers = servers.filter((s) => s.access !== 'view');
 
-  const serverName = (serverId: string) =>
-    servers.find((s) => s.id === serverId)?.name ?? serverId;
+  const serverName = (serverId: string) => {
+    const server = servers.find((s) => s.id === serverId);
+    return server ? serverLabel(server) : serverId;
+  };
 
   const handleError = (error: unknown, fallback: string) => {
     const data = axios.isAxiosError(error) ? error.response?.data : undefined;
@@ -64,7 +76,7 @@ export default function AlbumsPage() {
   };
 
   const refresh = () => {
-    queryClient.invalidateQueries({ queryKey: queryKeys.albums() });
+    queryClient.invalidateQueries({ queryKey: ['albums'] });
   };
 
   const submitCreate = async () => {
@@ -102,6 +114,11 @@ export default function AlbumsPage() {
         </Button>
       </Box>
 
+      <Tabs value={tab} onChange={(_event, value) => setTab(value)} sx={{ mb: 2 }}>
+        <Tab value="mine" label="Мои" />
+        <Tab value="shared" label="Альбомы пользователей" />
+      </Tabs>
+
       {albumsQuery.isLoading && (
         <Box sx={{ display: 'flex', justifyContent: 'center', py: 8 }}>
           <CircularProgress />
@@ -117,7 +134,13 @@ export default function AlbumsPage() {
       )}
 
       {albumsQuery.isSuccess && albums.length === 0 && (
-        <EmptyState message="Альбомов пока нет. Создайте первый альбом." />
+        <EmptyState
+          message={
+            shared
+              ? 'Другие пользователи пока не создали альбомов на ваших узлах.'
+              : 'Альбомов пока нет. Создайте первый альбом.'
+          }
+        />
       )}
 
       {albumsQuery.isSuccess && albums.length > 0 && (
@@ -135,8 +158,14 @@ export default function AlbumsPage() {
                   <Typography variant="body2" color="text.secondary">
                     Файлов: {album.items_count}
                   </Typography>
+                  {album.is_mine === false && album.owner_username && (
+                    <Typography variant="body2" color="text.secondary">
+                      Автор: {album.owner_username}
+                    </Typography>
+                  )}
                 </CardContent>
               </CardActionArea>
+              {album.is_mine !== false && (
               <CardActions sx={{ justifyContent: 'flex-end' }}>
                 <IconButton
                   size="small"
@@ -147,6 +176,7 @@ export default function AlbumsPage() {
                   <DeleteIcon fontSize="small" />
                 </IconButton>
               </CardActions>
+              )}
             </Card>
           ))}
         </Box>
@@ -165,9 +195,9 @@ export default function AlbumsPage() {
                 value={createForm.server_id}
                 onChange={(event) => setCreateForm((f) => ({ ...f, server_id: event.target.value }))}
               >
-                {servers.map((server) => (
+                {creatableServers.map((server) => (
                   <MenuItem key={server.id} value={server.id}>
-                    {server.name}
+                    {serverLabel(server)}
                   </MenuItem>
                 ))}
               </Select>
