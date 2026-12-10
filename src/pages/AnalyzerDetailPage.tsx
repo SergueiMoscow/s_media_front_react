@@ -35,6 +35,7 @@ const KIND_OPTIONS: Array<{ value: AnalyzerKind; label: string }> = [
   { value: 'faces', label: KIND_LABELS.faces },
   { value: 'geo', label: KIND_LABELS.geo },
   { value: 'places', label: KIND_LABELS.places },
+  { value: 'dates', label: KIND_LABELS.dates },
 ];
 
 const STATUS_OPTIONS: AnalyzerStatus[] = ['pending', 'processing', 'done', 'failed', 'skipped'];

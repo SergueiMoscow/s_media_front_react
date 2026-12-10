@@ -12,7 +12,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery } from '@tanstack/react-query';
-import { queryKeys, searchPlaces, setStorageFilesPlaces } from '../api';
+import { queryKeys, searchPlaces, setFilesPlaces, type FilesSelectionBody } from '../api';
 import type { PlaceSearchItem } from '../types/places';
 import { placeName } from '../types/places';
 import { analyzerErrorMessage } from '../utils/analyzer';
@@ -28,21 +28,23 @@ const SEARCH_DEBOUNCE_MS = 300;
 
 interface PlacesPickerDialogProps {
   serverId: string;
-  storageId: string;
-  folderPath: string;
-  /** Имена выбранных файлов в папке (браузер хранилища). */
-  filenames: string[];
+  /** Файлы: id каталога (каталог, просмотр) или пути (браузер хранилища). */
+  selection: FilesSelectionBody;
+  /** Сколько файлов выбрано (для заголовка). */
+  count: number;
+  /** Показать «Вернуть автоматическое». */
+  allowReset?: boolean;
   onClose: () => void;
   onDone: () => void;
 }
 
-/** «Добавить место» для набора файлов хранилища: мультивыбор мест справочника
+/** «Указать место» для набора файлов: мультивыбор мест справочника
  * (например, город и страна) с разворачиванием иерархии на стороне анализатора. */
 export default function PlacesPickerDialog({
   serverId,
-  storageId,
-  folderPath,
-  filenames,
+  selection,
+  count,
+  allowReset = true,
   onClose,
   onDone,
 }: PlacesPickerDialogProps) {
@@ -67,13 +69,7 @@ export default function PlacesPickerDialog({
   const submit = async (placeIds: number[]) => {
     setSaving(true);
     try {
-      const { updated, skipped } = await setStorageFilesPlaces(
-        serverId,
-        storageId,
-        folderPath,
-        filenames,
-        placeIds,
-      );
+      const { updated, skipped } = await setFilesPlaces(serverId, selection, placeIds);
       const base =
         placeIds.length === 0 ? `Авторасчёт мест включён (${updated})` : `Места указаны: ${updated}`;
       showToast(
@@ -93,7 +89,7 @@ export default function PlacesPickerDialog({
   return (
     <Dialog open onClose={onClose} maxWidth="sm" fullWidth>
       <DialogTitle>
-        Добавить место{filenames.length > 1 ? ` (${filenames.length} файлов)` : ''}
+        Указать место{count > 1 ? ` (${count} файлов)` : ''}
       </DialogTitle>
       <DialogContent>
         <Autocomplete
@@ -153,9 +149,11 @@ export default function PlacesPickerDialog({
         </Typography>
       </DialogContent>
       <DialogActions>
-        <Button disabled={saving} onClick={() => submit([])} sx={{ mr: 'auto' }}>
-          Вернуть автоматическое
-        </Button>
+        {allowReset && (
+          <Button disabled={saving} onClick={() => submit([])} sx={{ mr: 'auto' }}>
+            Вернуть автоматическое
+          </Button>
+        )}
         <Button onClick={onClose}>Отмена</Button>
         <Button
           variant="contained"

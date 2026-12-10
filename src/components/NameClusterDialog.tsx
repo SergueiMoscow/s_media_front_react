@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   Autocomplete,
   Button,
@@ -25,6 +25,10 @@ export interface AssignBody {
 interface NameClusterDialogProps {
   serverId: string;
   loading?: boolean;
+  /** Заголовок диалога (по умолчанию «Назвать кластер»). */
+  title?: string;
+  /** Что именуем (например, вырезка лица) — над формой. */
+  preview?: ReactNode;
   onSubmit: (body: AssignBody) => void;
   onClose: () => void;
 }
@@ -33,6 +37,8 @@ interface NameClusterDialogProps {
 export default function NameClusterDialog({
   serverId,
   loading = false,
+  title = 'Назвать кластер',
+  preview,
   onSubmit,
   onClose,
 }: NameClusterDialogProps) {
@@ -64,8 +70,9 @@ export default function NameClusterDialog({
 
   return (
     <Dialog open onClose={onClose} maxWidth="xs" fullWidth>
-      <DialogTitle>Назвать кластер</DialogTitle>
+      <DialogTitle>{title}</DialogTitle>
       <DialogContent>
+        {preview}
         <RadioGroup
           row
           value={mode}

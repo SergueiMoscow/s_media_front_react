@@ -46,7 +46,8 @@ import EmptyState from '../components/EmptyState';
 import { useToast } from '../components/ToastContext';
 import TagsDialog from '../components/TagsDialog';
 import FilePlacesBar from '../components/FilePlacesBar';
-import PlacePickerDialog from '../components/PlacePickerDialog';
+import PlacesPickerDialog from '../components/PlacesPickerDialog';
+import DatePickerDialog from '../components/DatePickerDialog';
 import ViewAsSelect from '../components/ViewAsSelect';
 import { useStorageAccess } from '../hooks/useStorageAccess';
 import { LEVEL_LABELS, parseViewAs, sharingErrorMessage } from '../utils/sharing';
@@ -83,6 +84,7 @@ export default function CatalogContentPage() {
   const [adding, setAdding] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
   const [placePickerOpen, setPlacePickerOpen] = useState(false);
+  const [datePickerOpen, setDatePickerOpen] = useState(false);
   const navigate = useNavigate();
 
   const catalogQuery = useQuery({
@@ -262,6 +264,9 @@ export default function CatalogContentPage() {
               <Button size="small" disabled={selectingAll} onClick={() => setPlacePickerOpen(true)}>
                 Указать место
               </Button>
+              <Button size="small" disabled={selectingAll} onClick={() => setDatePickerOpen(true)}>
+                Указать дату
+              </Button>
               <Button size="small" onClick={selection.clear}>
                 Сбросить
               </Button>
@@ -309,6 +314,10 @@ export default function CatalogContentPage() {
                   selected={Boolean(file.id && selection.has(file.id))}
                   onSelectChange={() => toggleSelect(file)}
                   annotations={file.id ? annotationsById[file.id] : undefined}
+                  onPlaceClick={(placeId) => navigate(`/places/${serverId}/${placeId}`)}
+                  onAnnotationsChanged={() =>
+                    queryClient.invalidateQueries({ queryKey: ['fileAnnotations', serverId] })
+                  }
                 />
               ))}
             </Box>
@@ -347,15 +356,29 @@ export default function CatalogContentPage() {
       )}
 
       {placePickerOpen && (
-        <PlacePickerDialog
+        <PlacesPickerDialog
           serverId={serverId}
-          catalogFileIds={selection.values.map((f) => f.id)}
-          allowReset
+          selection={{ catalog_file_ids: selection.values.map((f) => f.id) }}
+          count={selection.size}
           onClose={() => setPlacePickerOpen(false)}
           onDone={() => {
             setPlacePickerOpen(false);
             selection.clear();
             queryClient.invalidateQueries({ queryKey: ['places', serverId] });
+            queryClient.invalidateQueries({ queryKey: ['fileAnnotations', serverId] });
+          }}
+        />
+      )}
+
+      {datePickerOpen && (
+        <DatePickerDialog
+          serverId={serverId}
+          selection={{ catalog_file_ids: selection.values.map((f) => f.id) }}
+          count={selection.size}
+          onClose={() => setDatePickerOpen(false)}
+          onDone={() => {
+            setDatePickerOpen(false);
+            selection.clear();
             queryClient.invalidateQueries({ queryKey: ['fileAnnotations', serverId] });
           }}
         />

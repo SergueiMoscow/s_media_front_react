@@ -5,8 +5,8 @@ import EditLocationAltOutlinedIcon from '@mui/icons-material/EditLocationAltOutl
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import axios from 'axios';
 import { fetchCatalogFilePlaces, queryKeys } from '../api';
-import { placeName } from '../types/places';
-import PlacePickerDialog from './PlacePickerDialog';
+import { dedupePlaces, placeName } from '../types/places';
+import PlacesPickerDialog from './PlacesPickerDialog';
 
 interface FilePlacesBarProps {
   serverId: string;
@@ -34,7 +34,7 @@ export default function FilePlacesBar({
       count < 1 && !(axios.isAxiosError(error) && error.response?.status === 404),
   });
 
-  const items = placesQuery.data?.items ?? [];
+  const items = dedupePlaces(placesQuery.data?.items ?? []);
   if (placesQuery.isError || (items.length === 0 && !editable)) return null;
 
   return (
@@ -58,14 +58,16 @@ export default function FilePlacesBar({
         </Tooltip>
       )}
       {pickerOpen && (
-        <PlacePickerDialog
+        <PlacesPickerDialog
           serverId={serverId}
-          catalogFileIds={[catalogFileId]}
+          selection={{ catalog_file_ids: [catalogFileId] }}
+          count={1}
           allowReset={Boolean(placesQuery.data?.manual)}
           onClose={() => setPickerOpen(false)}
           onDone={() => {
             setPickerOpen(false);
             queryClient.invalidateQueries({ queryKey: ['places', serverId] });
+            queryClient.invalidateQueries({ queryKey: ['fileAnnotations', serverId] });
           }}
         />
       )}

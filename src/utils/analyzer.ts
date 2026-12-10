@@ -6,6 +6,7 @@ export const KIND_LABELS: Record<AnalyzerKind, string> = {
   faces: 'Лица',
   geo: 'Геометки',
   places: 'Места',
+  dates: 'Даты',
 };
 
 export const STATUS_LABELS: Record<AnalyzerStatus, string> = {

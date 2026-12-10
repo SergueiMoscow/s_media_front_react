@@ -35,6 +35,7 @@ import FolderBreadcrumbs from '../components/FolderBreadcrumbs';
 import PaginationBar from '../components/PaginationBar';
 import Lightbox from '../components/Lightbox';
 import PlacesPickerDialog from '../components/PlacesPickerDialog';
+import DatePickerDialog from '../components/DatePickerDialog';
 import EmptyState from '../components/EmptyState';
 import ViewAsSelect from '../components/ViewAsSelect';
 import { useStorageAccess } from '../hooks/useStorageAccess';
@@ -72,6 +73,7 @@ export default function FolderContentPage() {
   const [selectingAll, setSelectingAll] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
   const [placesOpen, setPlacesOpen] = useState(false);
+  const [dateOpen, setDateOpen] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [applyingTag, setApplyingTag] = useState(false);
   const [tagProgress, setTagProgress] = useState<{ done: number; total: number } | null>(null);
@@ -331,7 +333,15 @@ export default function FolderContentPage() {
               disabled={selectingAll}
               onClick={() => setPlacesOpen(true)}
             >
-              Добавить место
+              Указать место
+            </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              disabled={selectingAll}
+              onClick={() => setDateOpen(true)}
+            >
+              Указать дату
             </Button>
             <Button size="small" onClick={selection.clear}>
               Сбросить
@@ -372,6 +382,10 @@ export default function FolderContentPage() {
               selected={Boolean(file.name && selection.has(file.name))}
               onSelectChange={() => file.name && selection.toggle(file.name, { name: file.name })}
               annotations={file.name ? annotationsByFilename[file.name] : undefined}
+              onPlaceClick={(placeId) => navigate(`/places/${server}/${placeId}`)}
+              onAnnotationsChanged={() =>
+                queryClient.invalidateQueries({ queryKey: ['fileAnnotations', server] })
+              }
             />
           ))}
         </Box>
@@ -433,18 +447,40 @@ export default function FolderContentPage() {
         </DialogActions>
       </Dialog>
 
-      {/* Диалог «Добавить место» */}
+      {/* Диалог «Указать место» */}
       {placesOpen && (
         <PlacesPickerDialog
           serverId={server}
-          storageId={storage}
-          folderPath={folderPath}
-          filenames={selection.values.map((file) => file.name)}
+          selection={{
+            storage_id: storage,
+            folder_path: folderPath,
+            filenames: selection.values.map((file) => file.name),
+          }}
+          count={selection.size}
           onClose={() => setPlacesOpen(false)}
           onDone={() => {
             setPlacesOpen(false);
             selection.clear();
             queryClient.invalidateQueries({ queryKey: ['folderContent', server, storage, folderPath] });
+            queryClient.invalidateQueries({ queryKey: ['fileAnnotations', server] });
+          }}
+        />
+      )}
+
+      {/* Диалог «Указать дату» */}
+      {dateOpen && (
+        <DatePickerDialog
+          serverId={server}
+          selection={{
+            storage_id: storage,
+            folder_path: folderPath,
+            filenames: selection.values.map((file) => file.name),
+          }}
+          count={selection.size}
+          onClose={() => setDateOpen(false)}
+          onDone={() => {
+            setDateOpen(false);
+            selection.clear();
             queryClient.invalidateQueries({ queryKey: ['fileAnnotations', server] });
           }}
         />

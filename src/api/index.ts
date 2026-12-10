@@ -644,57 +644,69 @@ export async function fetchCatalogFilePlaces(
 }
 
 // Анализатор принимает не больше 1000 файлов за запрос.
-const PLACES_BATCH_SIZE = 1000;
+const FILES_BATCH_SIZE = 1000;
 
-/** Ручное место для файлов каталога (`placeId = null` — вернуть авторасчёт). */
-export async function setCatalogFilesPlace(
-  serverId: string,
-  catalogFileIds: string[],
-  placeId: number | null,
-): Promise<{ updated: number }> {
-  let updated = 0;
-  for (let start = 0; start < catalogFileIds.length; start += PLACES_BATCH_SIZE) {
-    const response = await apiClient.put<{ updated: number }>(
-      `/analyzer/${serverId}/scanned-files/places`,
-      { catalog_file_ids: catalogFileIds.slice(start, start + PLACES_BATCH_SIZE), place_id: placeId },
-    );
-    updated += response.data.updated;
-  }
-  return { updated };
-}
-
-/** Места для файлов браузера хранилища (по путям). `placeIds = []` — вернуть авторасчёт.
- * Непросканированные файлы пропускаются (`skipped`). */
-export async function setStorageFilesPlaces(
-  serverId: string,
-  storageId: string,
-  folderPath: string,
-  filenames: string[],
-  placeIds: number[],
-): Promise<{ updated: number; skipped: number }> {
-  let updated = 0;
-  let skipped = 0;
-  for (let start = 0; start < filenames.length; start += PLACES_BATCH_SIZE) {
-    const response = await apiClient.put<{ updated: number; skipped: number }>(
-      `/analyzer/${serverId}/scanned-files/places`,
-      {
-        storage_id: storageId,
-        folder_path: folderPath,
-        filenames: filenames.slice(start, start + PLACES_BATCH_SIZE),
-        place_ids: placeIds,
-      },
-    );
-    updated += response.data.updated;
-    skipped += response.data.skipped;
-  }
-  return { updated, skipped };
-}
-
-/** Выбор файлов для батч-аннотаций: id анализатора, id каталога или пути хранилища. */
+/** Выбор файлов для анализатора: id анализатора, id каталога или пути хранилища. */
 export type FilesSelectionBody =
   | { scanned_file_ids: number[] }
   | { catalog_file_ids: string[] }
   | { storage_id: string; folder_path: string; filenames: string[] };
+
+/** Делит выбор на части по FILES_BATCH_SIZE файлов. */
+function chunkSelection(selection: FilesSelectionBody): FilesSelectionBody[] {
+  const chunks: FilesSelectionBody[] = [];
+  const slice = <T,>(items: T[], make: (part: T[]) => FilesSelectionBody) => {
+    for (let start = 0; start < items.length; start += FILES_BATCH_SIZE) {
+      chunks.push(make(items.slice(start, start + FILES_BATCH_SIZE)));
+    }
+  };
+  if ('scanned_file_ids' in selection) {
+    slice(selection.scanned_file_ids, (part) => ({ scanned_file_ids: part }));
+  } else if ('catalog_file_ids' in selection) {
+    slice(selection.catalog_file_ids, (part) => ({ catalog_file_ids: part }));
+  } else {
+    slice(selection.filenames, (part) => ({ ...selection, filenames: part }));
+  }
+  return chunks;
+}
+
+async function putForSelection(
+  serverId: string,
+  path: string,
+  selection: FilesSelectionBody,
+  payload: Record<string, unknown>,
+): Promise<{ updated: number; skipped: number }> {
+  let updated = 0;
+  let skipped = 0;
+  for (const chunk of chunkSelection(selection)) {
+    const response = await apiClient.put<{ updated: number; skipped?: number }>(
+      `/analyzer/${serverId}/${path}`,
+      { ...chunk, ...payload },
+    );
+    updated += response.data.updated;
+    skipped += response.data.skipped ?? 0;
+  }
+  return { updated, skipped };
+}
+
+/** Ручные места файлов (каждое с предками). `[]` — вернуть авторасчёт.
+ * Файлы, не известные анализатору, пропускаются (`skipped`). */
+export function setFilesPlaces(
+  serverId: string,
+  selection: FilesSelectionBody,
+  placeIds: number[],
+): Promise<{ updated: number; skipped: number }> {
+  return putForSelection(serverId, 'scanned-files/places', selection, { place_ids: placeIds });
+}
+
+/** Ручная дата съёмки: 'YYYY-MM-DD' | 'YYYY-MM' | 'YYYY' | 'YYYY-YYYY'; null — авторасчёт. */
+export function setFilesDate(
+  serverId: string,
+  selection: FilesSelectionBody,
+  date: string | null,
+): Promise<{ updated: number; skipped: number }> {
+  return putForSelection(serverId, 'scanned-files/dates', selection, { date });
+}
 
 /** Места и люди файлов одним запросом (индикация на карточках). */
 export async function fetchFileAnnotations(

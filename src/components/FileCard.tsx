@@ -14,7 +14,7 @@ import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import axios from 'axios';
 import { saveFileInfo, type FileInfoPayload } from '../api';
 import { errorMessageFromResponse } from '../api/client';
-import { fileDate, formatSize } from '../utils/format';
+import { fileDate, formatSize, formatTakenDate } from '../utils/format';
 import { fileUrl, isImageType, isVideoType, previewUrl } from '../utils/media';
 import { canAnnotate, isOwnerAccess, type AccessLevel, type FileObject } from '../types/models';
 import type { FileAnnotations } from '../types/places';
@@ -39,9 +39,20 @@ interface FileCardProps {
   access?: AccessLevel | null;
   /** «Смотреть как» — всё только для чтения. */
   readOnly?: boolean;
-  /** Аннотации анализатора (места + люди) для индикации. */
+  /** Аннотации анализатора (места, люди, дата съёмки) для индикации. */
   annotations?: FileAnnotations;
+  /** Клик по месту на карточке. */
+  onPlaceClick?: (placeId: number) => void;
+  /** Аннотации изменились (например, названо лицо). */
+  onAnnotationsChanged?: () => void;
 }
+
+const DATE_SOURCE_LABELS: Record<string, string> = {
+  manual: 'Дата съёмки (указана вручную)',
+  exif: 'Дата съёмки (из фото)',
+  filename: 'Дата съёмки (из имени файла)',
+  folder: 'Дата съёмки (из имени папки)',
+};
 
 export default function FileCard({
   file,
@@ -58,6 +69,8 @@ export default function FileCard({
   access,
   readOnly = false,
   annotations,
+  onPlaceClick,
+  onAnnotationsChanged,
 }: FileCardProps) {
   const editable = !readOnly && canAnnotate(access);
   const owner = !readOnly && isOwnerAccess(access);
@@ -180,7 +193,15 @@ export default function FileCard({
           readOnly={!editable}
         />
 
-        {annotations && <CardAnnotations serverId={server} annotations={annotations} />}
+        {annotations && (
+          <CardAnnotations
+            serverId={server}
+            annotations={annotations}
+            editable={editable}
+            onPlaceClick={onPlaceClick}
+            onChanged={onAnnotationsChanged}
+          />
+        )}
 
         {owner && (
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -213,7 +234,15 @@ export default function FileCard({
           <span>
             {file.type} - {formatSize(file.size)}
           </span>
-          <span>{fileDate(file)}</span>
+          {annotations?.date ? (
+            <Tooltip title={DATE_SOURCE_LABELS[annotations.date.source] ?? 'Дата съёмки'}>
+              <span>{formatTakenDate(annotations.date)}</span>
+            </Tooltip>
+          ) : (
+            <Tooltip title="Дата файла">
+              <span>{fileDate(file)}</span>
+            </Tooltip>
+          )}
         </Box>
       </CardContent>
     </Card>

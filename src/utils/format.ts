@@ -25,3 +25,34 @@ export function formatSize(size?: number | null): string {
 export function fileDate(file: { created_at?: string | null; created?: string | null }): string {
   return formatDate(file.created_at ?? file.created);
 }
+
+const MONTHS_NOMINATIVE = [
+  'январь', 'февраль', 'март', 'апрель', 'май', 'июнь',
+  'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь',
+];
+
+/** Дата съёмки с учётом точности: «01.07.2025 14:30», «01.07.2025», «июль 2025», «2025», «2019–2021». */
+export function formatTakenDate(value: {
+  date_from: string;
+  date_to: string;
+  taken_at: string | null;
+  precision: 'datetime' | 'day' | 'month' | 'year' | 'years';
+}): string {
+  const [year, month, day] = value.date_from.split('-');
+  switch (value.precision) {
+    case 'datetime': {
+      const time = value.taken_at?.slice(11, 16);
+      return time ? `${day}.${month}.${year} ${time}` : `${day}.${month}.${year}`;
+    }
+    case 'day':
+      return `${day}.${month}.${year}`;
+    case 'month':
+      return `${MONTHS_NOMINATIVE[Number(month) - 1] ?? month} ${year}`;
+    case 'year':
+      return year;
+    case 'years':
+      return `${year}–${value.date_to.slice(0, 4)}`;
+    default:
+      return value.date_from;
+  }
+}

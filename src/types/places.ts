@@ -50,7 +50,16 @@ export interface FaceRef {
   has_crop: boolean;
 }
 
-/** Аннотации файла для карточки: места + люди (лица). */
+/** Дата съёмки: интервал с точностью (contracts/places.md §10). */
+export interface MediaDate {
+  date_from: string; // YYYY-MM-DD
+  date_to: string;
+  taken_at: string | null; // локальное время без пояса
+  precision: 'datetime' | 'day' | 'month' | 'year' | 'years';
+  source: 'manual' | 'exif' | 'filename' | 'folder';
+}
+
+/** Аннотации файла для карточки: места, люди (лица), дата съёмки. */
 export interface FileAnnotations {
   scanned_file_id: number;
   catalog_file_id: string | null;
@@ -58,6 +67,7 @@ export interface FileAnnotations {
   places: FilePlace[];
   faces: FaceRef[];
   faces_count: number;
+  date: MediaDate | null;
 }
 
 export interface PlacesParams {
@@ -70,4 +80,21 @@ export interface PlacesParams {
 /** Имя места для показа: русское, иначе английское. */
 export function placeName(place: Pick<Place, 'name_ru' | 'name_en'>): string {
   return place.name_ru || place.name_en;
+}
+
+/**
+ * Места файла без повторов имени подряд: «Буэнос-Айрес (регион) → Буэнос-Айрес (город)»
+ * показываем одним чипом — более точным местом. Ожидает порядок страна → регион → город.
+ */
+export function dedupePlaces<T extends Pick<Place, 'name_ru' | 'name_en'>>(places: T[]): T[] {
+  const result: T[] = [];
+  for (const place of places) {
+    const last = result[result.length - 1];
+    if (last && placeName(last).toLocaleLowerCase() === placeName(place).toLocaleLowerCase()) {
+      result[result.length - 1] = place;
+    } else {
+      result.push(place);
+    }
+  }
+  return result;
 }
