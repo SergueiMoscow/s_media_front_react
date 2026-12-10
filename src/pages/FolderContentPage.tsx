@@ -26,6 +26,7 @@ import FileCard from '../components/FileCard';
 import FolderBreadcrumbs from '../components/FolderBreadcrumbs';
 import PaginationBar from '../components/PaginationBar';
 import Lightbox from '../components/Lightbox';
+import PlacesPickerDialog from '../components/PlacesPickerDialog';
 import EmptyState from '../components/EmptyState';
 import ViewAsSelect from '../components/ViewAsSelect';
 import { useStorageAccess } from '../hooks/useStorageAccess';
@@ -62,6 +63,7 @@ export default function FolderContentPage() {
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null);
   const [selectingAll, setSelectingAll] = useState(false);
   const [tagOpen, setTagOpen] = useState(false);
+  const [placesOpen, setPlacesOpen] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [applyingTag, setApplyingTag] = useState(false);
   const [tagProgress, setTagProgress] = useState<{ done: number; total: number } | null>(null);
@@ -285,6 +287,14 @@ export default function FolderContentPage() {
             >
               Добавить тег
             </Button>
+            <Button
+              variant="outlined"
+              size="small"
+              disabled={selectingAll}
+              onClick={() => setPlacesOpen(true)}
+            >
+              Добавить место
+            </Button>
             <Button size="small" onClick={selection.clear}>
               Сбросить
             </Button>
@@ -383,6 +393,22 @@ export default function FolderContentPage() {
           </Button>
         </DialogActions>
       </Dialog>
+
+      {/* Диалог «Добавить место» */}
+      {placesOpen && (
+        <PlacesPickerDialog
+          serverId={server}
+          storageId={storage}
+          folderPath={folderPath}
+          filenames={selection.values.map((file) => file.name)}
+          onClose={() => setPlacesOpen(false)}
+          onDone={() => {
+            setPlacesOpen(false);
+            selection.clear();
+            queryClient.invalidateQueries({ queryKey: ['folderContent', server, storage, folderPath] });
+          }}
+        />
+      )}
     </Box>
   );
 }

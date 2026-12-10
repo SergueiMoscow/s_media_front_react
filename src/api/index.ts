@@ -662,6 +662,33 @@ export async function setCatalogFilesPlace(
   return { updated };
 }
 
+/** Места для файлов браузера хранилища (по путям). `placeIds = []` — вернуть авторасчёт.
+ * Непросканированные файлы пропускаются (`skipped`). */
+export async function setStorageFilesPlaces(
+  serverId: string,
+  storageId: string,
+  folderPath: string,
+  filenames: string[],
+  placeIds: number[],
+): Promise<{ updated: number; skipped: number }> {
+  let updated = 0;
+  let skipped = 0;
+  for (let start = 0; start < filenames.length; start += PLACES_BATCH_SIZE) {
+    const response = await apiClient.put<{ updated: number; skipped: number }>(
+      `/analyzer/${serverId}/scanned-files/places`,
+      {
+        storage_id: storageId,
+        folder_path: folderPath,
+        filenames: filenames.slice(start, start + PLACES_BATCH_SIZE),
+        place_ids: placeIds,
+      },
+    );
+    updated += response.data.updated;
+    skipped += response.data.skipped;
+  }
+  return { updated, skipped };
+}
+
 export const queryKeys = {
   servers: ['servers'] as const,
   storages: (serverId?: string) => ['storages', serverId ?? 'all'] as const,
