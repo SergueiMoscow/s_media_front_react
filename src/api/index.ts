@@ -30,6 +30,7 @@ import type {
 } from '../types/analyzer';
 import type { Album, AlbumItem, PublicAlbum, ShareLink } from '../types/albums';
 import type {
+  FileAnnotations,
   FilePlaces,
   PlaceDetail,
   PlaceFile,
@@ -689,6 +690,24 @@ export async function setStorageFilesPlaces(
   return { updated, skipped };
 }
 
+/** Выбор файлов для батч-аннотаций: id анализатора, id каталога или пути хранилища. */
+export type FilesSelectionBody =
+  | { scanned_file_ids: number[] }
+  | { catalog_file_ids: string[] }
+  | { storage_id: string; folder_path: string; filenames: string[] };
+
+/** Места и люди файлов одним запросом (индикация на карточках). */
+export async function fetchFileAnnotations(
+  serverId: string,
+  body: FilesSelectionBody,
+): Promise<FileAnnotations[]> {
+  const response = await apiClient.post<{ items: FileAnnotations[] }>(
+    `/analyzer/${serverId}/scanned-files/annotations`,
+    body,
+  );
+  return response.data.items;
+}
+
 export const queryKeys = {
   servers: ['servers'] as const,
   storages: (serverId?: string) => ['storages', serverId ?? 'all'] as const,
@@ -747,4 +766,6 @@ export const queryKeys = {
   placeSearch: (serverId: string, q: string) => ['placeSearch', serverId, q] as const,
   catalogFilePlaces: (serverId: string, catalogFileId: string) =>
     ['places', serverId, 'catalogFile', catalogFileId] as const,
+  fileAnnotations: (serverId: string, body: FilesSelectionBody) =>
+    ['fileAnnotations', serverId, body] as const,
 };

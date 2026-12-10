@@ -17,6 +17,8 @@ import { errorMessageFromResponse } from '../api/client';
 import { fileDate, formatSize } from '../utils/format';
 import { fileUrl, isImageType, isVideoType, previewUrl } from '../utils/media';
 import { canAnnotate, isOwnerAccess, type AccessLevel, type FileObject } from '../types/models';
+import type { FileAnnotations } from '../types/places';
+import CardAnnotations from './CardAnnotations';
 import EditableNote from './EditableNote';
 import TagMultiselect from './TagMultiselect';
 import { useToast } from './ToastContext';
@@ -37,6 +39,8 @@ interface FileCardProps {
   access?: AccessLevel | null;
   /** «Смотреть как» — всё только для чтения. */
   readOnly?: boolean;
+  /** Аннотации анализатора (места + люди) для индикации. */
+  annotations?: FileAnnotations;
 }
 
 export default function FileCard({
@@ -53,6 +57,7 @@ export default function FileCard({
   onSelectChange,
   access,
   readOnly = false,
+  annotations,
 }: FileCardProps) {
   const editable = !readOnly && canAnnotate(access);
   const owner = !readOnly && isOwnerAccess(access);
@@ -174,6 +179,8 @@ export default function FileCard({
           placeholder="Теги"
           readOnly={!editable}
         />
+
+        {annotations && <CardAnnotations serverId={server} annotations={annotations} />}
 
         {owner && (
         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

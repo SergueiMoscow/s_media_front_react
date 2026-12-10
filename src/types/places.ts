@@ -42,6 +42,24 @@ export interface FilePlaces {
   manual: boolean;
 }
 
+/** Краткая ссылка на лицо для кружка-thumbnail на карточке. */
+export interface FaceRef {
+  id: number;
+  person_id: string | null;
+  person_name: string | null;
+  has_crop: boolean;
+}
+
+/** Аннотации файла для карточки: места + люди (лица). */
+export interface FileAnnotations {
+  scanned_file_id: number;
+  catalog_file_id: string | null;
+  filename: string;
+  places: FilePlace[];
+  faces: FaceRef[];
+  faces_count: number;
+}
+
 export interface PlacesParams {
   level?: PlaceLevel;
   parent_id?: number;

@@ -15,12 +15,20 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { fetchFolderContent, fetchServersContent, fetchTags, queryKeys, saveFileInfo } from '../api';
+import {
+  fetchFileAnnotations,
+  fetchFolderContent,
+  fetchServersContent,
+  fetchTags,
+  queryKeys,
+  saveFileInfo,
+} from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import { runPool } from '../utils/concurrency';
 import { useSelection } from '../hooks/useSelection';
 import { isImageType } from '../utils/media';
 import type { FileObject } from '../types/models';
+import type { FileAnnotations } from '../types/places';
 import FolderCard from '../components/FolderCard';
 import FileCard from '../components/FileCard';
 import FolderBreadcrumbs from '../components/FolderBreadcrumbs';
@@ -85,6 +93,36 @@ export default function FolderContentPage() {
     queryFn: () => fetchTags(server, viewAs),
     enabled: !isSummary && Boolean(server),
   });
+
+  const annotationFilenames = useMemo(
+    () =>
+      (folderContentQuery.data?.results.files ?? [])
+        .map((file) => file.name)
+        .filter((name): name is string => Boolean(name)),
+    [folderContentQuery.data],
+  );
+  const annotationsQuery = useQuery({
+    queryKey: queryKeys.fileAnnotations(server, {
+      storage_id: storage,
+      folder_path: folderPath,
+      filenames: annotationFilenames,
+    }),
+    queryFn: () =>
+      fetchFileAnnotations(server, {
+        storage_id: storage,
+        folder_path: folderPath,
+        filenames: annotationFilenames,
+      }),
+    enabled: !isSummary && Boolean(server) && annotationFilenames.length > 0,
+    // Нет анализатора на сервере — просто не показываем индикацию.
+    retry: (count, error) =>
+      count < 1 && !(axios.isAxiosError(error) && error.response?.status === 404),
+  });
+  const annotationsByFilename = useMemo(() => {
+    const map: Record<string, FileAnnotations> = {};
+    for (const item of annotationsQuery.data ?? []) map[item.filename] = item;
+    return map;
+  }, [annotationsQuery.data]);
 
   // Смена папки/хранилища/сервера сбрасывает выбор.
   useEffect(() => {
@@ -333,6 +371,7 @@ export default function FolderContentPage() {
               selectable={editable}
               selected={Boolean(file.name && selection.has(file.name))}
               onSelectChange={() => file.name && selection.toggle(file.name, { name: file.name })}
+              annotations={file.name ? annotationsByFilename[file.name] : undefined}
             />
           ))}
         </Box>
@@ -406,6 +445,7 @@ export default function FolderContentPage() {
             setPlacesOpen(false);
             selection.clear();
             queryClient.invalidateQueries({ queryKey: ['folderContent', server, storage, folderPath] });
+            queryClient.invalidateQueries({ queryKey: ['fileAnnotations', server] });
           }}
         />
       )}

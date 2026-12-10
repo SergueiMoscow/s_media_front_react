@@ -19,7 +19,15 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
-import { addAlbumItems, createAlbum, fetchAlbums, fetchCatalogContent, fetchTags, queryKeys } from '../api';
+import {
+  addAlbumItems,
+  createAlbum,
+  fetchAlbums,
+  fetchCatalogContent,
+  fetchFileAnnotations,
+  fetchTags,
+  queryKeys,
+} from '../api';
 import { errorMessageFromResponse } from '../api/client';
 import { isImageType } from '../utils/media';
 import {
@@ -28,6 +36,7 @@ import {
   type FileObject,
   type RequestParams,
 } from '../types/models';
+import type { FileAnnotations } from '../types/places';
 import { useSelection } from '../hooks/useSelection';
 import FileCard from '../components/FileCard';
 import FilterPanel from '../components/FilterPanel';
@@ -93,6 +102,28 @@ export default function CatalogContentPage() {
     queryFn: () => fetchAlbums(serverId),
     enabled: picker.open && Boolean(serverId),
   });
+
+  const annotationCatalogIds = useMemo(
+    () =>
+      (catalogQuery.data?.files ?? [])
+        .map((file) => file.id)
+        .filter((id): id is string => Boolean(id)),
+    [catalogQuery.data],
+  );
+  const annotationsQuery = useQuery({
+    queryKey: queryKeys.fileAnnotations(serverId, { catalog_file_ids: annotationCatalogIds }),
+    queryFn: () => fetchFileAnnotations(serverId, { catalog_file_ids: annotationCatalogIds }),
+    enabled: Boolean(serverId) && annotationCatalogIds.length > 0,
+    retry: (count, error) =>
+      count < 1 && !(axios.isAxiosError(error) && error.response?.status === 404),
+  });
+  const annotationsById = useMemo(() => {
+    const map: Record<string, FileAnnotations> = {};
+    for (const item of annotationsQuery.data ?? []) {
+      if (item.catalog_file_id) map[item.catalog_file_id] = item;
+    }
+    return map;
+  }, [annotationsQuery.data]);
 
   const imageFiles = useMemo(() => {
     if (!catalogQuery.data) return [];
@@ -277,6 +308,7 @@ export default function CatalogContentPage() {
                   selectable={editable}
                   selected={Boolean(file.id && selection.has(file.id))}
                   onSelectChange={() => toggleSelect(file)}
+                  annotations={file.id ? annotationsById[file.id] : undefined}
                 />
               ))}
             </Box>
@@ -324,6 +356,7 @@ export default function CatalogContentPage() {
             setPlacePickerOpen(false);
             selection.clear();
             queryClient.invalidateQueries({ queryKey: ['places', serverId] });
+            queryClient.invalidateQueries({ queryKey: ['fileAnnotations', serverId] });
           }}
         />
       )}
