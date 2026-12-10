@@ -17,7 +17,7 @@ import {
   Typography,
 } from '@mui/material';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useParams, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { addAlbumItems, createAlbum, fetchAlbums, fetchCatalogContent, fetchTags, queryKeys } from '../api';
 import { errorMessageFromResponse } from '../api/client';
@@ -36,6 +36,8 @@ import Lightbox from '../components/Lightbox';
 import EmptyState from '../components/EmptyState';
 import { useToast } from '../components/ToastContext';
 import TagsDialog from '../components/TagsDialog';
+import FilePlacesBar from '../components/FilePlacesBar';
+import PlacePickerDialog from '../components/PlacePickerDialog';
 import ViewAsSelect from '../components/ViewAsSelect';
 import { useStorageAccess } from '../hooks/useStorageAccess';
 import { LEVEL_LABELS, parseViewAs, sharingErrorMessage } from '../utils/sharing';
@@ -71,6 +73,8 @@ export default function CatalogContentPage() {
   const [picker, setPicker] = useState<AlbumPickerState>(emptyPicker);
   const [adding, setAdding] = useState(false);
   const [selectingAll, setSelectingAll] = useState(false);
+  const [placePickerOpen, setPlacePickerOpen] = useState(false);
+  const navigate = useNavigate();
 
   const catalogQuery = useQuery({
     queryKey: queryKeys.catalogContent(serverId, storageId, filter, viewAs),
@@ -224,6 +228,9 @@ export default function CatalogContentPage() {
               >
                 В альбом
               </Button>
+              <Button size="small" disabled={selectingAll} onClick={() => setPlacePickerOpen(true)}>
+                Указать место
+              </Button>
               <Button size="small" onClick={selection.clear}>
                 Сбросить
               </Button>
@@ -292,8 +299,32 @@ export default function CatalogContentPage() {
           server={serverId}
           storage={storageId}
           folderPath=""
+          renderInfo={(file) =>
+            file.id ? (
+              <FilePlacesBar
+                serverId={serverId}
+                catalogFileId={file.id}
+                editable={editable}
+                onPlaceClick={(placeId) => navigate(`/places/${serverId}/${placeId}`)}
+              />
+            ) : null
+          }
           onClose={() => setLightboxIndex(null)}
           onIndexChange={setLightboxIndex}
+        />
+      )}
+
+      {placePickerOpen && (
+        <PlacePickerDialog
+          serverId={serverId}
+          catalogFileIds={selection.values.map((f) => f.id)}
+          allowReset
+          onClose={() => setPlacePickerOpen(false)}
+          onDone={() => {
+            setPlacePickerOpen(false);
+            selection.clear();
+            queryClient.invalidateQueries({ queryKey: ['places', serverId] });
+          }}
         />
       )}
 

@@ -5,6 +5,7 @@ import type { AnalyzerKind, AnalyzerStatus } from '../types/analyzer';
 export const KIND_LABELS: Record<AnalyzerKind, string> = {
   faces: 'Лица',
   geo: 'Геометки',
+  places: 'Места',
 };
 
 export const STATUS_LABELS: Record<AnalyzerStatus, string> = {

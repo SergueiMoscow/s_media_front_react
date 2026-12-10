@@ -29,6 +29,15 @@ import type {
   PersonSummary,
 } from '../types/analyzer';
 import type { Album, AlbumItem, PublicAlbum, ShareLink } from '../types/albums';
+import type {
+  FilePlaces,
+  PlaceDetail,
+  PlaceFile,
+  PlaceLevel,
+  PlaceSearchItem,
+  PlacesParams,
+  PlaceWithFiles,
+} from '../types/places';
 
 // ---------------------------------------------------------------------------
 // Аутентификация
@@ -580,6 +589,79 @@ export async function fetchPublicAlbum(token: string): Promise<PublicAlbum> {
 // Ключи TanStack Query
 // ---------------------------------------------------------------------------
 
+// ---------------------------------------------------------------------------
+// Места (contracts/places.md)
+// ---------------------------------------------------------------------------
+
+export async function fetchPlaces(
+  serverId: string,
+  params: PlacesParams = {},
+): Promise<Page<PlaceWithFiles>> {
+  const response = await apiClient.get<Page<PlaceWithFiles>>(`/analyzer/${serverId}/places`, {
+    params,
+  });
+  return response.data;
+}
+
+export async function searchPlaces(
+  serverId: string,
+  q: string,
+  level?: PlaceLevel,
+): Promise<PlaceSearchItem[]> {
+  const response = await apiClient.get<{ items: PlaceSearchItem[] }>(
+    `/analyzer/${serverId}/places/search`,
+    { params: { q, level, limit: 20 } },
+  );
+  return response.data.items;
+}
+
+export async function fetchPlace(serverId: string, placeId: number): Promise<PlaceDetail> {
+  const response = await apiClient.get<PlaceDetail>(`/analyzer/${serverId}/places/${placeId}`);
+  return response.data;
+}
+
+export async function fetchPlaceFiles(
+  serverId: string,
+  placeId: number,
+  params: { limit?: number; offset?: number } = {},
+): Promise<Page<PlaceFile>> {
+  const response = await apiClient.get<Page<PlaceFile>>(
+    `/analyzer/${serverId}/places/${placeId}/files`,
+    { params },
+  );
+  return response.data;
+}
+
+export async function fetchCatalogFilePlaces(
+  serverId: string,
+  catalogFileId: string,
+): Promise<FilePlaces> {
+  const response = await apiClient.get<FilePlaces>(
+    `/analyzer/${serverId}/catalog-files/${catalogFileId}/places`,
+  );
+  return response.data;
+}
+
+// Анализатор принимает не больше 1000 файлов за запрос.
+const PLACES_BATCH_SIZE = 1000;
+
+/** Ручное место для файлов каталога (`placeId = null` — вернуть авторасчёт). */
+export async function setCatalogFilesPlace(
+  serverId: string,
+  catalogFileIds: string[],
+  placeId: number | null,
+): Promise<{ updated: number }> {
+  let updated = 0;
+  for (let start = 0; start < catalogFileIds.length; start += PLACES_BATCH_SIZE) {
+    const response = await apiClient.put<{ updated: number }>(
+      `/analyzer/${serverId}/scanned-files/places`,
+      { catalog_file_ids: catalogFileIds.slice(start, start + PLACES_BATCH_SIZE), place_id: placeId },
+    );
+    updated += response.data.updated;
+  }
+  return { updated };
+}
+
 export const queryKeys = {
   servers: ['servers'] as const,
   storages: (serverId?: string) => ['storages', serverId ?? 'all'] as const,
@@ -631,4 +713,11 @@ export const queryKeys = {
   albumItems: (albumId: string) => ['albumItems', albumId] as const,
   shareLinks: (albumId: string) => ['shareLinks', albumId] as const,
   publicAlbum: (token: string) => ['publicAlbum', token] as const,
+  places: (serverId: string, params: PlacesParams) => ['places', serverId, params] as const,
+  place: (serverId: string, placeId: number) => ['places', serverId, 'detail', placeId] as const,
+  placeFiles: (serverId: string, placeId: number, params: { limit?: number; offset?: number }) =>
+    ['places', serverId, 'files', placeId, params] as const,
+  placeSearch: (serverId: string, q: string) => ['placeSearch', serverId, q] as const,
+  catalogFilePlaces: (serverId: string, catalogFileId: string) =>
+    ['places', serverId, 'catalogFile', catalogFileId] as const,
 };

@@ -11,6 +11,8 @@ import CatalogContentPage from './pages/CatalogContentPage';
 import AnalyzerPage from './pages/AnalyzerPage';
 import AnalyzerDetailPage from './pages/AnalyzerDetailPage';
 import FacesPage from './pages/FacesPage';
+import PlacesPage from './pages/PlacesPage';
+import PlaceDetailPage from './pages/PlaceDetailPage';
 import AlbumsPage from './pages/AlbumsPage';
 import AlbumDetailPage from './pages/AlbumDetailPage';
 import PublicAlbumPage from './pages/PublicAlbumPage';
@@ -39,6 +41,8 @@ export default function App() {
               <Route path="analyzer" element={<AnalyzerPage />} />
               <Route path="analyzer/:server_id" element={<AnalyzerDetailPage />} />
               <Route path="faces" element={<FacesPage />} />
+              <Route path="places" element={<PlacesPage />} />
+              <Route path="places/:server_id/:place_id" element={<PlaceDetailPage />} />
               <Route path="albums" element={<AlbumsPage />} />
               <Route path="albums/:album_id" element={<AlbumDetailPage />} />
             </Route>

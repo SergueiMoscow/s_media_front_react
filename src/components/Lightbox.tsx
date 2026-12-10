@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Box, Dialog, IconButton, Typography } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
@@ -15,6 +15,8 @@ interface LightboxProps {
   folderPath?: string;
   /** Готовый URL файла (например, подписанный) — если задан, берётся вместо fileUrl(). */
   getSrc?: (file: FileObject, index: number) => string;
+  /** Доп. информация о текущем файле внизу (например, места). */
+  renderInfo?: (file: FileObject, index: number) => ReactNode;
   onClose: () => void;
   onIndexChange: (index: number) => void;
 }
@@ -29,6 +31,7 @@ export default function Lightbox({
   storage,
   folderPath = '',
   getSrc,
+  renderInfo,
   onClose,
   onIndexChange,
 }: LightboxProps) {
@@ -41,6 +44,7 @@ export default function Lightbox({
       : fileUrl(server ?? '', storage ?? '', current, folderPath)
     : '';
   const caption = current ? current.name || current.note || '' : '';
+  const info = current && renderInfo ? renderInfo(current, index) : null;
 
   const prev = () => {
     if (files.length > 1) onIndexChange((index - 1 + files.length) % files.length);
@@ -52,6 +56,11 @@ export default function Lightbox({
   useEffect(() => {
     if (!open) return;
     const handler = (event: KeyboardEvent) => {
+      // Ввод в полях поверх просмотра (например, поиск места) — не листаем.
+      const target = event.target as HTMLElement | null;
+      if (target && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))) {
+        return;
+      }
       if (event.key === 'Escape') onClose();
       else if (event.key === 'ArrowLeft') prev();
       else if (event.key === 'ArrowRight') next();
@@ -124,7 +133,7 @@ export default function Lightbox({
           </IconButton>
         )}
 
-        {caption && (
+        {(caption || info) && (
           <Box
             sx={{
               position: 'absolute',
@@ -137,9 +146,12 @@ export default function Lightbox({
               zIndex: 2,
             }}
           >
-            <Typography variant="body2" sx={{ color: '#fff', textAlign: 'center' }}>
-              {caption}
-            </Typography>
+            {caption && (
+              <Typography variant="body2" sx={{ color: '#fff', textAlign: 'center' }}>
+                {caption}
+              </Typography>
+            )}
+            {info}
           </Box>
         )}
       </Box>

@@ -2,7 +2,7 @@ import { Box, Chip, Paper, Typography } from '@mui/material';
 import type { AnalyzerKind, AnalyzerKindCounts, AnalyzerStats } from '../types/analyzer';
 import { KIND_LABELS } from '../utils/analyzer';
 
-const KINDS: AnalyzerKind[] = ['faces', 'geo'];
+const KINDS: AnalyzerKind[] = ['faces', 'geo', 'places'];
 
 interface AnalyzerSummaryProps {
   stats: AnalyzerStats;

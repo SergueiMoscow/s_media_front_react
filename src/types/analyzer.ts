@@ -1,7 +1,7 @@
 // Типы для страниц статуса воркера s_media_analyzer.
 // См. contracts/analyzer-worker-status.md, §5.2.
 
-export type AnalyzerKind = 'faces' | 'geo';
+export type AnalyzerKind = 'faces' | 'geo' | 'places';
 
 export type AnalyzerStatus = 'pending' | 'processing' | 'done' | 'failed' | 'skipped';
 
