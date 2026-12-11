@@ -1,6 +1,27 @@
-import type { FileObject, RequestParams } from '../types/models';
+import type { FileObject, MediaFilterValue, RequestParams } from '../types/models';
 
 export const BASE_URL = import.meta.env.VITE_BACKEND_URL;
+
+const MEDIA_FILTER_STORAGE_KEY = 's_media_storage_media_filter';
+
+/** Сохранённый фильтр медиа браузера хранилища (переживает переходы между папками). */
+export function loadStoredMediaFilter(): MediaFilterValue {
+  try {
+    const value = window.localStorage.getItem(MEDIA_FILTER_STORAGE_KEY);
+    if (value === 'photo' || value === 'video') return value;
+  } catch {
+    // localStorage недоступен (приватный режим) — фильтр по умолчанию.
+  }
+  return 'all';
+}
+
+export function storeMediaFilter(value: MediaFilterValue): void {
+  try {
+    window.localStorage.setItem(MEDIA_FILTER_STORAGE_KEY, value);
+  } catch {
+    // Недоступен localStorage — просто не сохраняем.
+  }
+}
 
 const IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tiff', 'tif', 'svg'];
 const VIDEO_TYPES = [

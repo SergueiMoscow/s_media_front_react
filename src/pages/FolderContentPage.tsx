@@ -26,7 +26,7 @@ import {
 import { errorMessageFromResponse } from '../api/client';
 import { runPool } from '../utils/concurrency';
 import { useSelection } from '../hooks/useSelection';
-import { isImageType, isVideoType } from '../utils/media';
+import { isImageType, isVideoType, loadStoredMediaFilter, storeMediaFilter } from '../utils/media';
 import type { FileObject, MediaFilterValue } from '../types/models';
 import type { FileAnnotations } from '../types/places';
 import FolderCard from '../components/FolderCard';
@@ -64,7 +64,9 @@ export default function FolderContentPage() {
   const page = Number(searchParams.get('page') ?? '1');
   const mediaParam = searchParams.get('media');
   const media: MediaFilterValue =
-    mediaParam === 'photo' || mediaParam === 'video' ? mediaParam : 'all';
+    mediaParam === 'photo' || mediaParam === 'video' || mediaParam === 'all'
+      ? mediaParam
+      : loadStoredMediaFilter();
 
   const isSummary = !server || !storage;
   const storageAccess = useStorageAccess(server, storage);
@@ -169,6 +171,7 @@ export default function FolderContentPage() {
   };
 
   const changeMedia = (value: MediaFilterValue) => {
+    storeMediaFilter(value);
     const next = new URLSearchParams();
     if (viewAs) next.set('as', String(viewAs));
     if (value !== 'all') next.set('media', value);

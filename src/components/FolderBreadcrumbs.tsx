@@ -12,10 +12,14 @@ export default function FolderBreadcrumbs({ server, storage, folderPath }: Folde
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const viewAs = searchParams.get('as');
+  const media = searchParams.get('media');
   const parts = folderPath ? folderPath.split('/').filter(Boolean) : [];
 
   const go = (path: string) => {
-    const query = viewAs ? `?as=${viewAs}` : '';
+    const params = new URLSearchParams();
+    if (viewAs) params.set('as', viewAs);
+    if (media) params.set('media', media);
+    const query = params.toString() ? `?${params.toString()}` : '';
     navigate(`/folder_content/${server}/${storage}/${path}${query}`);
   };
 

@@ -38,9 +38,15 @@ export default function FolderCard({ folder, server, storage, parentPath = '' }:
 
   const handleClick = () => {
     const base = `/folder_content/${resolvedServer}/${resolvedStorage}`;
-    // Внутри хранилища сохраняем «смотреть как» (?as=).
-    const viewAs = server ? searchParams.get('as') : null;
-    const query = viewAs ? `?as=${viewAs}` : '';
+    // Внутри хранилища сохраняем «смотреть как» (?as=) и фильтр медиа (?media=).
+    const params = new URLSearchParams();
+    if (server) {
+      const viewAs = searchParams.get('as');
+      const media = searchParams.get('media');
+      if (viewAs) params.set('as', viewAs);
+      if (media) params.set('media', media);
+    }
+    const query = params.toString() ? `?${params.toString()}` : '';
     navigate(folderPath ? `${base}/${folderPath}${query}` : `${base}${query}`);
   };
 
