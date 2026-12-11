@@ -18,6 +18,7 @@ import {
 import SearchIcon from '@mui/icons-material/Search';
 import TuneIcon from '@mui/icons-material/Tune';
 import type { RequestParams } from '../types/models';
+import MediaFilter from './MediaFilter';
 import TagMultiselect from './TagMultiselect';
 
 interface FilterPanelProps {
@@ -84,6 +85,11 @@ export default function FilterPanel({ filter, allTags, onChange }: FilterPanelPr
           onChange={(tags) => onChange({ ...filter, tags, page: 1 })}
         />
       </Box>
+
+      <MediaFilter
+        value={filter.media}
+        onChange={(media) => onChange({ ...filter, media, page: 1 })}
+      />
 
       <IconButton onClick={(event) => setAnchorEl(event.currentTarget)} aria-label="Фильтр">
         <TuneIcon />

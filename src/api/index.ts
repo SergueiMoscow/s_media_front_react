@@ -7,6 +7,7 @@ import type {
   Folder,
   Grant,
   Me,
+  MediaFilterValue,
   NameAlias,
   PaginationInfo,
   RequestParams,
@@ -139,10 +140,18 @@ export async function fetchFolderContent(
   folderPath: string,
   page: number,
   viewAs?: number | null,
+  media?: MediaFilterValue,
 ): Promise<FolderContentResponse> {
   const response = await apiClient.get<FolderContentResponse>(
     `/storage/${server}/${storage}/`,
-    { params: { folder: folderPath, page, ...viewAsParam(viewAs) } },
+    {
+      params: {
+        folder: folderPath,
+        page,
+        ...(media && media !== 'all' ? { media } : {}),
+        ...viewAsParam(viewAs),
+      },
+    },
   );
   return response.data;
 }
@@ -287,6 +296,7 @@ export type FileInfoPayload =
       add_tags?: string[];
       is_public?: boolean;
       status?: 'active' | 'inactive';
+      rotation?: number;
     }
   | {
       folder_path: string;
@@ -296,6 +306,7 @@ export type FileInfoPayload =
       add_tags?: string[];
       is_public?: boolean;
       status?: 'active' | 'inactive';
+      rotation?: number;
     };
 
 export async function saveFileInfo(
@@ -731,7 +742,8 @@ export const queryKeys = {
     folderPath: string,
     page: number,
     viewAs?: number | null,
-  ) => ['folderContent', server, storage, folderPath, page, viewAs ?? null] as const,
+    media?: MediaFilterValue,
+  ) => ['folderContent', server, storage, folderPath, page, viewAs ?? null, media ?? 'all'] as const,
   folderCollage: (server: string, storage: string, folder: string) =>
     ['folderCollage', server, storage, folder] as const,
   catalogContent: (

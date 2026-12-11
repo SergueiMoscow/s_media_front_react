@@ -2,8 +2,11 @@ import type { FileObject, RequestParams } from '../types/models';
 
 export const BASE_URL = import.meta.env.VITE_BACKEND_URL;
 
-const IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'bmp', 'svg', 'webp'];
-const VIDEO_TYPES = ['mp4', 'webm', 'ogv'];
+const IMAGE_TYPES = ['png', 'jpg', 'jpeg', 'bmp', 'gif', 'webp', 'tiff', 'tif', 'svg'];
+const VIDEO_TYPES = [
+  'mp4', 'm4v', 'mov', 'avi', 'mkv', 'webm', 'ogv',
+  '3gp', 'wmv', 'mpg', 'mpeg', 'mts', 'm2ts', 'vob', 'ts',
+];
 
 export function isImageType(type?: string): boolean {
   return Boolean(type && IMAGE_TYPES.includes(type.toLowerCase()));
@@ -21,30 +24,33 @@ export function isVideoType(type?: string): boolean {
 export function previewUrl(
   server: string,
   storage: string,
-  file: Pick<FileObject, 'name' | 'id'>,
+  file: Pick<FileObject, 'name' | 'id' | 'rotation'>,
   folderPath = '',
 ): string {
+  // Поворот меняет содержимое ответа — сбрасываем кэш браузера параметром.
+  const rotation = file.rotation ? `&r=${file.rotation}` : '';
   if (file.name) {
-    return `${BASE_URL}/preview/${server}/${storage}/?folder=${encodeURIComponent(folderPath)}&filename=${encodeURIComponent(file.name)}`;
+    return `${BASE_URL}/preview/${server}/${storage}/?folder=${encodeURIComponent(folderPath)}&filename=${encodeURIComponent(file.name)}${rotation}`;
   }
   if (file.id) {
-    return `${BASE_URL}/preview/${server}/${file.id}/`;
+    return `${BASE_URL}/preview/${server}/${file.id}/${rotation ? `?r=${file.rotation}` : ''}`;
   }
   return '';
 }
 
-/** URL файла целиком (для видео). */
+/** URL файла целиком (для видео и просмотра фото). */
 export function fileUrl(
   server: string,
   storage: string,
-  file: Pick<FileObject, 'name' | 'id'>,
+  file: Pick<FileObject, 'name' | 'id' | 'rotation'>,
   folderPath = '',
 ): string {
+  const rotation = file.rotation ? `&r=${file.rotation}` : '';
   if (file.name) {
-    return `${BASE_URL}/file/${server}/${storage}/?folder=${encodeURIComponent(folderPath)}&filename=${encodeURIComponent(file.name)}`;
+    return `${BASE_URL}/file/${server}/${storage}/?folder=${encodeURIComponent(folderPath)}&filename=${encodeURIComponent(file.name)}${rotation}`;
   }
   if (file.id) {
-    return `${BASE_URL}/file/${server}/${file.id}/`;
+    return `${BASE_URL}/file/${server}/${file.id}/${rotation ? `?r=${file.rotation}` : ''}`;
   }
   return '';
 }
@@ -111,6 +117,10 @@ export function prepareRequestParams(input: RequestParams): Record<string, strin
 
   if (input.public !== null) {
     output.public = input.public;
+  }
+
+  if (input.media && input.media !== 'all') {
+    output.media = input.media;
   }
 
   if (input.sort) output.sort = input.sort;

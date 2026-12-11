@@ -27,9 +27,10 @@ import {
   fetchFileAnnotations,
   fetchTags,
   queryKeys,
+  saveFileInfo,
 } from '../api';
 import { errorMessageFromResponse } from '../api/client';
-import { isImageType } from '../utils/media';
+import { isImageType, isVideoType } from '../utils/media';
 import {
   canAnnotate,
   defaultCatalogRequest,
@@ -127,15 +128,28 @@ export default function CatalogContentPage() {
     return map;
   }, [annotationsQuery.data]);
 
-  const imageFiles = useMemo(() => {
+  const mediaFiles = useMemo(() => {
     if (!catalogQuery.data) return [];
-    return (catalogQuery.data.files ?? []).filter((file) => isImageType(file.type));
+    return (catalogQuery.data.files ?? []).filter(
+      (file) => isImageType(file.type) || isVideoType(file.type),
+    );
   }, [catalogQuery.data]);
 
   const total = catalogQuery.data?.pagination.items ?? 0;
   const openLightbox = (file: FileObject) => {
-    const index = imageFiles.findIndex((f) => f.id === file.id || f === file);
+    const index = mediaFiles.findIndex((f) => f.id === file.id || f === file);
     if (index !== -1) setLightboxIndex(index);
+  };
+
+  const rotateFile = async (file: FileObject, rotation: number) => {
+    if (!file.id) return;
+    try {
+      await saveFileInfo(serverId, storageId, { id: file.id, rotation });
+      invalidateContent();
+    } catch (error) {
+      const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+      showToast(errorMessageFromResponse(data) || 'Ошибка поворота', 'error');
+    }
   };
 
   const handleFilterChange = (next: RequestParams) => {
@@ -335,11 +349,12 @@ export default function CatalogContentPage() {
       {lightboxIndex !== null && (
         <Lightbox
           open={lightboxIndex !== null}
-          files={imageFiles}
+          files={mediaFiles}
           index={lightboxIndex}
           server={serverId}
           storage={storageId}
           folderPath=""
+          onRotate={editable ? rotateFile : undefined}
           renderInfo={(file) =>
             file.id ? (
               <FilePlacesBar

@@ -110,6 +110,9 @@ export interface Folder {
   collage_url?: string;
 }
 
+/** Фильтр по типу медиа: всё / только фото / только видео. */
+export type MediaFilterValue = 'all' | 'photo' | 'video';
+
 /** Файл — элемент каталога или списка файлов хранилища. */
 export interface FileObject {
   // Файл напрямую из хранилища (есть name), либо из каталога (есть id)
@@ -118,6 +121,8 @@ export interface FileObject {
   type: string;
   full_path?: string;
   size: number;
+  /** Ручной поворот фото (0/90/180/270), применяется сервером при отдаче. */
+  rotation?: number;
   created_at?: string; // файл из каталога
   created?: string; // файл из хранилища (см. схему StorageFile сервиса)
   group?: string;
@@ -160,6 +165,7 @@ export interface RequestParams {
   search: string;
   tags: string[];
   public: boolean | null; // null = не фильтровать
+  media: MediaFilterValue;
   sort: string;
   sort_direction: string;
 }
@@ -178,6 +184,7 @@ export function defaultCatalogRequest(): RequestParams {
     search: '',
     tags: [],
     public: null,
+    media: 'all',
     sort: '',
     sort_direction: '',
   };

@@ -26,11 +26,12 @@ import {
 import { errorMessageFromResponse } from '../api/client';
 import { runPool } from '../utils/concurrency';
 import { useSelection } from '../hooks/useSelection';
-import { isImageType } from '../utils/media';
-import type { FileObject } from '../types/models';
+import { isImageType, isVideoType } from '../utils/media';
+import type { FileObject, MediaFilterValue } from '../types/models';
 import type { FileAnnotations } from '../types/places';
 import FolderCard from '../components/FolderCard';
 import FileCard from '../components/FileCard';
+import MediaFilter from '../components/MediaFilter';
 import FolderBreadcrumbs from '../components/FolderBreadcrumbs';
 import PaginationBar from '../components/PaginationBar';
 import Lightbox from '../components/Lightbox';
@@ -61,6 +62,9 @@ export default function FolderContentPage() {
   // Договорённость каталога: путь папки без ведущего `/`.
   const folderPath = (params['*'] ?? '').replace(/^\/+/, '');
   const page = Number(searchParams.get('page') ?? '1');
+  const mediaParam = searchParams.get('media');
+  const media: MediaFilterValue =
+    mediaParam === 'photo' || mediaParam === 'video' ? mediaParam : 'all';
 
   const isSummary = !server || !storage;
   const storageAccess = useStorageAccess(server, storage);
@@ -85,8 +89,8 @@ export default function FolderContentPage() {
   });
 
   const folderContentQuery = useQuery({
-    queryKey: queryKeys.folderContent(server, storage, folderPath, page, viewAs),
-    queryFn: () => fetchFolderContent(server, storage, folderPath, page, viewAs),
+    queryKey: queryKeys.folderContent(server, storage, folderPath, page, viewAs, media),
+    queryFn: () => fetchFolderContent(server, storage, folderPath, page, viewAs, media),
     enabled: !isSummary,
   });
 
@@ -137,26 +141,53 @@ export default function FolderContentPage() {
     queryClient.invalidateQueries({ queryKey: queryKeys.tags(server) });
   };
 
-  const imageFiles = useMemo(() => {
+  const mediaFiles = useMemo(() => {
     if (isSummary || !folderContentQuery.data) return [];
-    return (folderContentQuery.data.results.files ?? []).filter((file) => isImageType(file.type));
+    return (folderContentQuery.data.results.files ?? []).filter(
+      (file) => isImageType(file.type) || isVideoType(file.type),
+    );
   }, [folderContentQuery.data, isSummary]);
 
   const openLightbox = (file: FileObject) => {
-    const index = imageFiles.findIndex((f) => f === file);
+    const index = mediaFiles.findIndex((f) => f === file);
     if (index !== -1) setLightboxIndex(index);
   };
 
   const changePage = (newPage: number) => {
     const base = `/folder_content/${server}/${storage}`;
-    const query = viewAs ? `?page=${newPage}&as=${viewAs}` : `?page=${newPage}`;
-    navigate(folderPath ? `${base}/${folderPath}${query}` : `${base}${query}`);
+    const query = new URLSearchParams({ page: String(newPage) });
+    if (viewAs) query.set('as', String(viewAs));
+    if (media !== 'all') query.set('media', media);
+    navigate(folderPath ? `${base}/${folderPath}?${query}` : `${base}?${query}`);
   };
 
   const changeViewAs = (userId: number | null) => {
     const next = new URLSearchParams();
     if (userId) next.set('as', String(userId));
+    if (media !== 'all') next.set('media', media);
     setSearchParams(next);
+  };
+
+  const changeMedia = (value: MediaFilterValue) => {
+    const next = new URLSearchParams();
+    if (viewAs) next.set('as', String(viewAs));
+    if (value !== 'all') next.set('media', value);
+    setSearchParams(next);
+  };
+
+  const rotateFile = async (file: FileObject, rotation: number) => {
+    if (!file.name) return;
+    try {
+      await saveFileInfo(server, storage, {
+        folder_path: folderPath,
+        filename: file.name,
+        rotation,
+      });
+      queryClient.invalidateQueries({ queryKey: ['folderContent', server, storage, folderPath] });
+    } catch (error) {
+      const data = axios.isAxiosError(error) ? error.response?.data : undefined;
+      showToast(errorMessageFromResponse(data) || 'Ошибка поворота', 'error');
+    }
   };
 
   const selectAll = async () => {
@@ -167,7 +198,7 @@ export default function FolderContentPage() {
       const pages = Math.ceil((folderContentQuery.data?.pagination.items ?? 0) / PAGE_SIZE);
       const collected: SelectedStorageFile[] = [];
       for (let p = 1; p <= pages; p++) {
-        const res = await fetchFolderContent(server, storage, folderPath, p, viewAs);
+        const res = await fetchFolderContent(server, storage, folderPath, p, viewAs, media);
         for (const file of res.results.files ?? []) {
           if (file.name) collected.push({ name: file.name });
         }
@@ -308,6 +339,7 @@ export default function FolderContentPage() {
       </Box>
 
       <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 2 }}>
+        <MediaFilter value={media} onChange={changeMedia} />
         {storageAccess.isOwner && (
           <ViewAsSelect viewers={storageAccess.viewers} value={viewAs} onChange={changeViewAs} />
         )}
@@ -405,11 +437,12 @@ export default function FolderContentPage() {
       {lightboxIndex !== null && (
         <Lightbox
           open={lightboxIndex !== null}
-          files={imageFiles}
+          files={mediaFiles}
           index={lightboxIndex}
           server={server}
           storage={storage}
           folderPath={folderPath}
+          onRotate={editable ? rotateFile : undefined}
           onClose={() => setLightboxIndex(null)}
           onIndexChange={setLightboxIndex}
         />

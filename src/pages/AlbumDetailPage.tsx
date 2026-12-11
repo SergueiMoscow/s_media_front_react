@@ -27,8 +27,9 @@ import { deleteAlbumItem, fetchAlbum, fetchAlbumItems, queryKeys, updateAlbum } 
 import { errorMessageFromResponse } from '../api/client';
 import type { AlbumItem } from '../types/albums';
 import { useAlbumFilter } from '../hooks/useAlbumFilter';
-import type { FileObject } from '../types/models';
-import { catalogFileUrl, catalogPreviewUrl, isImageType, isVideoType } from '../utils/media';
+import type { FileObject, MediaFilterValue } from '../types/models';
+import { catalogPreviewUrl, isImageType, isVideoType } from '../utils/media';
+import MediaFilter from '../components/MediaFilter';
 import ConfirmDialog from '../components/ConfirmDialog';
 import EmptyState from '../components/EmptyState';
 import Lightbox from '../components/Lightbox';
@@ -73,22 +74,33 @@ export default function AlbumDetailPage() {
   const items = itemsQuery.data ?? [];
 
   const { query, setQuery, selectedTags, toggleTag, allTags, filtered } = useAlbumFilter(items);
-  const filterActive = query.trim() !== '' || selectedTags.length > 0;
+  const [media, setMedia] = useState<MediaFilterValue>('all');
+  const filterActive = query.trim() !== '' || selectedTags.length > 0 || media !== 'all';
 
-  const imageItems = useMemo(
-    () => filtered.filter((i) => isImageType(i.type ?? '')),
-    [filtered],
-  );
-  const imageFiles: FileObject[] = useMemo(
+  const visibleItems = useMemo(
     () =>
-      imageItems.map((i) => ({
+      filtered.filter((i) => {
+        if (media === 'photo') return isImageType(i.type ?? '');
+        if (media === 'video') return isVideoType(i.type ?? '');
+        return true;
+      }),
+    [filtered, media],
+  );
+
+  const mediaItems = useMemo(
+    () => visibleItems.filter((i) => isImageType(i.type ?? '') || isVideoType(i.type ?? '')),
+    [visibleItems],
+  );
+  const mediaFiles: FileObject[] = useMemo(
+    () =>
+      mediaItems.map((i) => ({
         id: i.catalog_file_id,
         type: i.type ?? '',
         name: null,
         note: i.note,
         size: 0,
       })),
-    [imageItems],
+    [mediaItems],
   );
 
   const handleError = (error: unknown, fallback: string) => {
@@ -127,12 +139,8 @@ export default function AlbumDetailPage() {
   };
 
   const openItem = (item: AlbumItem) => {
-    if (isVideoType(item.type ?? '')) {
-      window.open(catalogFileUrl(album!.server_id, item.catalog_file_id), '_blank', 'noopener');
-      return;
-    }
-    if (isImageType(item.type ?? '')) {
-      const index = imageItems.findIndex((i) => i.id === item.id);
+    if (isImageType(item.type ?? '') || isVideoType(item.type ?? '')) {
+      const index = mediaItems.findIndex((i) => i.id === item.id);
       if (index !== -1) setLightboxIndex(index);
     }
   };
@@ -231,6 +239,7 @@ export default function AlbumDetailPage() {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
           />
+          <MediaFilter value={media} onChange={setMedia} />
           {allTags.length > 0 && (
             <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 1 }}>
               {allTags.map((tag) => {
@@ -251,7 +260,7 @@ export default function AlbumDetailPage() {
         </Stack>
       )}
 
-      {itemsQuery.isSuccess && filtered.length === 0 && (
+      {itemsQuery.isSuccess && visibleItems.length === 0 && (
         <EmptyState
           message={
             items.length === 0 && !filterActive ? 'В альбоме пока нет файлов.' : 'Ничего не найдено.'
@@ -259,9 +268,9 @@ export default function AlbumDetailPage() {
         />
       )}
 
-      {itemsQuery.isSuccess && filtered.length > 0 && (
+      {itemsQuery.isSuccess && visibleItems.length > 0 && (
         <Box sx={{ display: 'grid', gap: { xs: 0.5, sm: 2 }, ...GRID_COLUMNS }}>
-          {filtered.map((item) => {
+          {visibleItems.map((item) => {
             const image = isImageType(item.type ?? '');
             const video = isVideoType(item.type ?? '');
             return (
@@ -412,7 +421,7 @@ export default function AlbumDetailPage() {
       {lightboxIndex !== null && (
         <Lightbox
           open={lightboxIndex !== null}
-          files={imageFiles}
+          files={mediaFiles}
           index={lightboxIndex}
           server={album.server_id}
           storage=""
