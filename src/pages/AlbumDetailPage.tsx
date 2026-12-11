@@ -28,6 +28,7 @@ import { errorMessageFromResponse } from '../api/client';
 import type { AlbumItem } from '../types/albums';
 import { useAlbumFilter } from '../hooks/useAlbumFilter';
 import type { FileObject, MediaFilterValue } from '../types/models';
+import { formatDuration } from '../utils/format';
 import { catalogPreviewUrl, isImageType, isVideoType } from '../utils/media';
 import MediaFilter from '../components/MediaFilter';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -99,6 +100,7 @@ export default function AlbumDetailPage() {
         name: null,
         note: i.note,
         size: 0,
+        duration: i.duration,
       })),
     [mediaItems],
   );
@@ -336,6 +338,11 @@ export default function AlbumDetailPage() {
                   )}
                 </Box>
                 <Box sx={{ mt: 0.25, px: 0.25 }}>
+                  {video && item.duration != null && (
+                    <Typography variant="caption" color="text.secondary" sx={{ display: 'block' }}>
+                      {formatDuration(item.duration)}
+                    </Typography>
+                  )}
                   {item.note && (
                     <Typography
                       variant="caption"

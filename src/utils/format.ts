@@ -21,6 +21,18 @@ export function formatSize(size?: number | null): string {
   return `${(size / 1024).toFixed(2)} KB`;
 }
 
+/** Длительность видео в секундах → «м:сс» / «ч:мм:сс»; меньше секунды → «<1 с». */
+export function formatDuration(seconds?: number | null): string {
+  if (seconds == null || Number.isNaN(seconds) || seconds < 0) return '';
+  if (seconds < 1) return '<1 с';
+  const total = Math.round(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return `${hours}:${zeroPad(minutes)}:${zeroPad(secs)}`;
+  return `${minutes}:${zeroPad(secs)}`;
+}
+
 /** Дата файла: предпочитаем created_at (каталог), затем created (хранилище). */
 export function fileDate(file: { created_at?: string | null; created?: string | null }): string {
   return formatDate(file.created_at ?? file.created);

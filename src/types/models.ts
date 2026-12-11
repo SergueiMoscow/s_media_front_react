@@ -123,6 +123,8 @@ export interface FileObject {
   size: number;
   /** Ручной поворот фото (0/90/180/270), применяется сервером при отдаче. */
   rotation?: number;
+  /** Длительность видео в секундах (с сервера, ffprobe). */
+  duration?: number | null;
   created_at?: string; // файл из каталога
   created?: string; // файл из хранилища (см. схему StorageFile сервиса)
   group?: string;

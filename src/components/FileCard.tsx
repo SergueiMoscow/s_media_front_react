@@ -14,7 +14,7 @@ import DeleteOutlinedIcon from '@mui/icons-material/DeleteOutlined';
 import axios from 'axios';
 import { saveFileInfo, type FileInfoPayload } from '../api';
 import { errorMessageFromResponse } from '../api/client';
-import { fileDate, formatSize, formatTakenDate } from '../utils/format';
+import { fileDate, formatDuration, formatSize, formatTakenDate } from '../utils/format';
 import { fileUrl, isImageType, isVideoType, previewUrl } from '../utils/media';
 import { canAnnotate, isOwnerAccess, type AccessLevel, type FileObject } from '../types/models';
 import type { FileAnnotations } from '../types/places';
@@ -233,6 +233,7 @@ export default function FileCard({
         <Box sx={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.8rem', color: 'text.secondary' }}>
           <span>
             {file.type} - {formatSize(file.size)}
+            {video && file.duration != null && ` · ${formatDuration(file.duration)}`}
           </span>
           {annotations?.date ? (
             <Tooltip title={DATE_SOURCE_LABELS[annotations.date.source] ?? 'Дата съёмки'}>

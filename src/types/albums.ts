@@ -18,6 +18,7 @@ export interface AlbumItem {
   type: string | null; // снапшот расширения, подсказка для отображения
   note: string | null; // живое описание из s_media_service (см. контракт §5)
   tags: string[]; // живые теги из s_media_service (см. контракт §5)
+  duration?: number | null; // длительность видео в секундах (живая, из s_media_service)
   sort_order: number;
   added_at: string;
 }
@@ -34,6 +35,7 @@ export interface PublicAlbumItem {
   type: string | null;
   note: string | null; // живое описание из s_media_service (см. контракт §5)
   tags: string[]; // живые теги из s_media_service (см. контракт §5)
+  duration?: number | null; // длительность видео в секундах (живая, из s_media_service)
   preview_url: string;
   file_url: string;
 }

@@ -4,6 +4,7 @@ import PlayCircleOutlinedIcon from '@mui/icons-material/PlayCircleOutlined';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
 import { fetchPublicAlbum, queryKeys } from '../api';
+import { formatDuration } from '../utils/format';
 import { isImageType, isVideoType } from '../utils/media';
 import type { PublicAlbumItem } from '../types/albums';
 import type { FileObject } from '../types/models';
@@ -178,6 +179,11 @@ export default function PublicAlbumPage() {
                 )}
               </Box>
               <Box sx={{ mt: 0.25, px: 0.25 }}>
+                {video && item.duration != null && (
+                  <Typography variant="caption" color="text.secondary" align="center" sx={{ display: 'block' }}>
+                    {formatDuration(item.duration)}
+                  </Typography>
+                )}
                 {item.note && (
                   <Typography
                     variant="caption"
